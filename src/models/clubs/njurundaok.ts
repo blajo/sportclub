@@ -142,6 +142,14 @@ const njurundaok: IMobxClubModelProps = {
       deleteUrl: 'https://njurundaok.se/files/delete.php',
       updateUrl: 'https://njurundaok.se/files/save.php',
       queryUrl: 'https://njurundaok.se/files/jsonFilesQuery.php'
+    },
+    {
+      name: 'MapFiles',
+      queryUrl: 'https://njurundaok.se/mapfiles/jsonMapFilesQuery.php',
+      addUrl: 'https://njurundaok.se/mapfiles/upload.php',
+      updateUrl: 'https://njurundaok.se/mapfiles/update.php',
+      deleteUrl: 'https://njurundaok.se/mapfiles/delete.php',
+      downloadUrl: 'https://njurundaok.se/mapfiles/download.php'
     }
   ],
   links: [{ name: 'SOFT', url: 'https://www.svenskorientering.se' }],

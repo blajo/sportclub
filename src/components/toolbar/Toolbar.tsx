@@ -30,44 +30,46 @@ const Toolbar = observer(() => {
   return (
     <ToolbarHolder>
       <WideToolbarHolder>
-        {clubModel.modules.map((module, index) => (
-          <ToolbarItem
-            key={'toolbarItem#' + module.name + index}
-            icon={(module.name + 'Icon') as MaterialIconsType}
-            name={t(`modules.${module.name}`)}
-            disabled={
-              module.name !== 'News' &&
-              module.name !== 'Eventor' &&
-              module.name !== 'EventMap' &&
-              module.name !== 'ScoringBoard' &&
-              module.name !== 'Stars'
-            }
-            onClick={() => {
-              switch (module.name) {
-                case 'Eventor':
-                  if (clubModel.eventor) {
-                    const win = window.open(clubModel.eventor.url, '_blank');
-                    win?.focus();
-                  }
-                  break;
-                case 'News':
-                  globalStateModel.setDashboard(navigate, '/news', '1900-01-01', '2099-12-31');
-                  break;
-                case 'ScoringBoard':
-                  globalStateModel.setDashboard(navigate, '/league');
-                  break;
-                case 'Stars':
-                  globalStateModel.setDashboard(navigate, '/competitor/presentation');
-                  break;
-                case 'EventMap':
-                  globalStateModel.setDashboard(navigate, '/eventmap');
-                  break;
-                default:
-                  return null;
+        {clubModel.modules
+          .filter(module => module.name !== 'MapFiles')
+          .map((module, index) => (
+            <ToolbarItem
+              key={'toolbarItem#' + module.name + index}
+              icon={(module.name + 'Icon') as MaterialIconsType}
+              name={t(`modules.${module.name}`)}
+              disabled={
+                module.name !== 'News' &&
+                module.name !== 'Eventor' &&
+                module.name !== 'EventMap' &&
+                module.name !== 'ScoringBoard' &&
+                module.name !== 'Stars'
               }
-            }}
-          />
-        ))}
+              onClick={() => {
+                switch (module.name) {
+                  case 'Eventor':
+                    if (clubModel.eventor) {
+                      const win = window.open(clubModel.eventor.url, '_blank');
+                      win?.focus();
+                    }
+                    break;
+                  case 'News':
+                    globalStateModel.setDashboard(navigate, '/news', '1900-01-01', '2099-12-31');
+                    break;
+                  case 'ScoringBoard':
+                    globalStateModel.setDashboard(navigate, '/league');
+                    break;
+                  case 'Stars':
+                    globalStateModel.setDashboard(navigate, '/competitor/presentation');
+                    break;
+                  case 'EventMap':
+                    globalStateModel.setDashboard(navigate, '/eventmap');
+                    break;
+                  default:
+                    return null;
+                }
+              }}
+            />
+          ))}
       </WideToolbarHolder>
       <ToolbarItem
         icon={globalStateModel.rightMenuVisible ? 'menu-unfold' : 'menu-fold'}

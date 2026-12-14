@@ -67,6 +67,21 @@ export const useModuleSubMenu = () => {
               !sessionModel.loggedIn
             )
           ];
+        case 'MapFiles':
+          return [
+            getMenuItem(
+              'menuItem#mapFiles',
+              'MapFilesIcon',
+              t('modules.MapFiles'),
+              () => {
+                globalStateModel.setRightMenuVisible(false);
+                globalStateModel.setDashboard(navigate, '/mapfiles');
+              },
+              false,
+              1,
+              !sessionModel.loggedIn
+            )
+          ];
         case 'Calendar':
           return calendarMenuItems;
         case 'News':

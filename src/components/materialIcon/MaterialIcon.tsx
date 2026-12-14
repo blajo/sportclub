@@ -7,6 +7,7 @@ import {
   DownloadOutlined,
   EditOutlined,
   EuroOutlined,
+  FileSyncOutlined,
   FrownOutlined,
   GlobalOutlined,
   HomeOutlined,
@@ -69,7 +70,8 @@ export type MaterialIconsType =
   | 'ScoringBoardIcon'
   | 'StarsIcon'
   | 'EventorIcon'
-  | 'EventMapIcon';
+  | 'EventMapIcon'
+  | 'MapFilesIcon';
 
 interface IMaterialIconProps {
   icon: MaterialIconsType | React.ReactElement;
@@ -150,6 +152,8 @@ const MaterialIcon = ({ icon, fontSize, marginRight }: IMaterialIconProps) => {
       );
     case 'EventMapIcon':
       return <PushpinOutlined style={{ verticalAlign: 'middle', fontSize: fontSize }} />;
+    case 'MapFilesIcon':
+      return <FileSyncOutlined style={{ verticalAlign: 'middle', fontSize: fontSize }} />;
     default:
       return icon;
   }

@@ -13,7 +13,8 @@ type ModuleNameTypes =
   | 'Users'
   | 'Photo'
   | 'HTMLEditor'
-  | 'Files';
+  | 'Files'
+  | 'MapFiles';
 
 interface ILeagueProps {
   rankingLeagueAgeLimit: number;
@@ -110,6 +111,7 @@ interface IModuleProps {
   deleteUrl?: string;
   updateUrl?: string;
   queryUrl?: string;
+  downloadUrl?: string;
   league?: ILeagueProps;
 }
 
@@ -124,6 +126,7 @@ class Module implements IModule {
   deleteUrl?: string;
   updateUrl?: string;
   queryUrl?: string;
+  downloadUrl?: string;
   league: League;
 
   constructor({ name, ...options }: PickRequired<IModuleProps, 'name'>) {
@@ -142,6 +145,7 @@ class Module implements IModule {
       deleteUrl: observable,
       updateUrl: observable,
       queryUrl: observable,
+      downloadUrl: observable,
       league: observable,
       hasSubMenus: computed
     });
@@ -155,6 +159,7 @@ class Module implements IModule {
       this.name !== 'Stars' &&
       this.name !== 'HTMLEditor' &&
       this.name !== 'Files' &&
+      this.name !== 'MapFiles' &&
       this.name !== 'Users'
     );
   }
