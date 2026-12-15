@@ -1,0 +1,20 @@
+# Upload limits for the map file version control (upload.php).
+# Map files (OCAD etc.) can be large. post_max_size must be a bit larger
+# than upload_max_filesize, since the form sends a few fields with the file.
+#
+# php_value only works when PHP runs as an Apache module. If the host runs
+# PHP as FastCGI/PHP-FPM, remove this file and put the same settings in a
+# .user.ini in this folder instead, e.g. "upload_max_filesize = 256M".
+
+<IfModule mod_php.c>
+  php_value upload_max_filesize 256M
+  php_value post_max_size 260M
+  php_value max_execution_time 300
+  php_value max_input_time 300
+</IfModule>
+<IfModule mod_php7.c>
+  php_value upload_max_filesize 256M
+  php_value post_max_size 260M
+  php_value max_execution_time 300
+  php_value max_input_time 300
+</IfModule>
