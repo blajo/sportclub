@@ -4,12 +4,13 @@
 //# Created: 2026-12-14                                      #
 //# Author:  JohBla                                          #
 //# -------------------------------------------------------- #
-//# Stops version control of a map. Administrators only.     #
+//# Stops version control of a map or course file           #
+//# (?type=map|course). Editors of the type only.           #
 //# JSON body: { mapId }                                     #
 //# The version history (database rows and archived files)   #
-//# is removed. The current file is left in the kartfiler    #
-//# folder, so Kartfickan still has it; it shows up again as #
-//# a file that is not version controlled.                   #
+//# is removed. The current file is left in the kartfiler or #
+//# banfiler folder, so Kartfickan still has it; it shows up #
+//# again as a file that is not version controlled.         #
 //############################################################
 
 include_once($_SERVER["DOCUMENT_ROOT"] . "/include/mapfiles.php");
@@ -23,7 +24,7 @@ if (!is_object($input) || !isset($input->mapId))
 }
 
 OpenDatabase();
-MapFilesRequireAdmin();
+MapFilesRequireEditor();
 
 $map = MapFilesGetMap($input->mapId, true);
 $mapId = intval($map['MAP_ID']);

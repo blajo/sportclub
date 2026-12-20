@@ -1,4 +1,4 @@
-// Shapes and requests for the map file version control (php/mapfiles/*.php).
+// Shapes and requests for the map and course file version control (php/mapfiles/*.php).
 
 export interface IMapFileCheckout {
   userId: number;
@@ -38,6 +38,10 @@ export interface IUntrackedMapFile {
 export interface IMapFilesResponse {
   userId: number;
   isAdmin: boolean;
+  // May upload, change and stop version control of files of this kind:
+  // Kartritare for map files, administrators and Arrangemangsansvarig for
+  // course files.
+  canEdit: boolean;
   maps: IMapFile[];
   untrackedFiles: IUntrackedMapFile[];
 }
@@ -49,33 +53,47 @@ export type MapFileAction =
   | { action: 'edit'; mapId: number; name: string; description?: string }
   | { action: 'import'; fileName: string; name?: string; description?: string };
 
-// Must match MAPFILES_ALLOWED_EXTENSIONS in php/include/mapfiles.php.
-export const allowedMapFileExtensions = [
-  'ocd',
-  'omap',
-  'xmap',
-  'ocad',
-  'pdf',
-  'zip',
-  '7z',
-  'png',
-  'jpg',
-  'jpeg',
-  'gif',
-  'tif',
-  'tiff',
-  'tfw',
-  'jgw',
-  'pgw',
-  'wld',
-  'kmz',
-  'kml',
-  'gpx',
-  'mbtiles',
-  'geojson',
-  'ocdbak',
-  'crt'
-];
+// Map files live in kartfiler, course files in banfiler. The PHP endpoints are
+// shared and pick the folder from ?type=.
+export type FileKind = 'map' | 'course';
+
+// i18n namespace of each kind; the course texts override the map texts.
+export const fileKindTextNamespace = { map: 'mapfiles', course: 'coursefiles' } as const;
+
+// Must match the extensions in MAPFILES_TYPES in php/include/mapfiles.php.
+export const allowedFileExtensions: Record<FileKind, string[]> = {
+  map: [
+    'ocd',
+    'omap',
+    'xmap',
+    'ocad',
+    'pdf',
+    'zip',
+    '7z',
+    'png',
+    'jpg',
+    'jpeg',
+    'gif',
+    'tif',
+    'tiff',
+    'tfw',
+    'jgw',
+    'pgw',
+    'wld',
+    'kmz',
+    'kml',
+    'gpx',
+    'mbtiles',
+    'geojson',
+    'ocdbak',
+    'crt'
+  ],
+  course: ['ocd', 'ocdbak', 'ppen', 'xml', 'pdf', 'zip', '7z', 'gpx', 'kml', 'kmz']
+};
+
+// Adds ?type= to an endpoint URL. Map files are the default, so their URLs stay as they were.
+export const withFileKind = (url: string, kind: FileKind): string =>
+  kind === 'map' ? url : `${url}${url.includes('?') ? '&' : '?'}type=${kind}`;
 
 export const fileExtension = (fileName: string): string => {
   const index = fileName.lastIndexOf('.');

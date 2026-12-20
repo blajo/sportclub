@@ -80,6 +80,18 @@ export const useModuleSubMenu = () => {
               false,
               1,
               !sessionModel.loggedIn
+            ),
+            getMenuItem(
+              'menuItem#courseFiles',
+              'MapFilesIcon',
+              t('modules.CourseFiles'),
+              () => {
+                globalStateModel.setRightMenuVisible(false);
+                globalStateModel.setDashboard(navigate, '/coursefiles');
+              },
+              false,
+              1,
+              !sessionModel.loggedIn
             )
           ];
         case 'Calendar':

@@ -56,6 +56,8 @@ const AppContent = observer(() => {
         <Route path="/arrangemangskarta" element={<EventMap key="eventMap" />} />
         <Route path="/mapfiles" element={<MapFiles key="mapFiles" />} />
         <Route path="/kartfiler" element={<MapFiles key="mapFiles" />} />
+        <Route path="/coursefiles" element={<MapFiles key="courseFiles" kind="course" />} />
+        <Route path="/banfiler" element={<MapFiles key="courseFiles" kind="course" />} />
         <Route path="/news" element={<News key="news" />} />
         <Route path="/users" element={<UsersAndCompetitors key="users" />} />
         <Route path="/calendar/eventselector" element={<EventSelector key="eventSelector" />} />

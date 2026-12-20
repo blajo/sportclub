@@ -4,7 +4,8 @@
 //# Created: 2026-12-14                                      #
 //# Author:  JohBla                                          #
 //# -------------------------------------------------------- #
-//# Downloads a version of a map file. Requires a logged in  #
+//# Downloads a version of a map or course file              #
+//# (?type=map|course). Requires a logged in                 #
 //# user. JSON body: { mapId, version } (version optional,   #
 //# defaults to the current version).                        #
 //############################################################

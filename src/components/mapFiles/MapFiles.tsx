@@ -26,6 +26,8 @@ import {
 } from './MapFileModals';
 import {
   downloadMapFile,
+  FileKind,
+  fileKindTextNamespace,
   formatFileSize,
   IMapFile,
   IMapFilesResponse,
@@ -33,7 +35,8 @@ import {
   IUntrackedMapFile,
   MapFileAction,
   postMapFilesJson,
-  uploadMapFile
+  uploadMapFile,
+  withFileKind
 } from './mapFilesApi';
 
 const { Title, Paragraph, Text } = Typography;
@@ -44,8 +47,14 @@ type ModalState =
   | { type: 'edit'; map: IMapFile }
   | { type: 'import'; file: IUntrackedMapFile };
 
-const MapFiles = observer(() => {
+interface IMapFilesProps {
+  // map = kartfiler, course = banfiler. Both use the MapFiles module's URLs.
+  kind?: FileKind;
+}
+
+const MapFiles = observer(({ kind = 'map' }: IMapFilesProps) => {
   const { t } = useTranslation();
+  const ns = fileKindTextNamespace[kind];
   const { clubModel, sessionModel } = useMobxStore();
   const [messageApi, contextHolder] = message.useMessage();
   const [data, setData] = useState<IMapFilesResponse>();
@@ -54,10 +63,15 @@ const MapFiles = observer(() => {
   const [uploadProgress, setUploadProgress] = useState<number>();
   const [modalState, setModalState] = useState<ModalState>();
   const moduleConfig = clubModel.module('MapFiles');
+  const queryUrl = moduleConfig?.queryUrl ? withFileKind(moduleConfig.queryUrl, kind) : undefined;
+  const updateUrl = moduleConfig?.updateUrl ? withFileKind(moduleConfig.updateUrl, kind) : undefined;
+  const addUrl = moduleConfig?.addUrl ? withFileKind(moduleConfig.addUrl, kind) : undefined;
+  const deleteUrl = moduleConfig?.deleteUrl ? withFileKind(moduleConfig.deleteUrl, kind) : undefined;
+  const downloadUrl = moduleConfig?.downloadUrl ? withFileKind(moduleConfig.downloadUrl, kind) : undefined;
   const loggedIn = sessionModel.loggedIn;
   const authorizationHeader = sessionModel.authorizationHeader;
 
-  const isAdmin = data?.isAdmin ?? false;
+  const canEdit = data?.canEdit ?? false;
   const currentUserId = data?.userId ?? 0;
 
   const showError = useCallback(
@@ -68,19 +82,19 @@ const MapFiles = observer(() => {
   );
 
   const reload = useCallback(async () => {
-    if (!moduleConfig?.queryUrl || !loggedIn) {
+    if (!queryUrl || !loggedIn) {
       setLoading(false);
       return;
     }
     try {
       setLoading(true);
-      setData(await postMapFilesJson<IMapFilesResponse>(moduleConfig.queryUrl, {}, authorizationHeader));
+      setData(await postMapFilesJson<IMapFilesResponse>(queryUrl, {}, authorizationHeader));
     } catch (error) {
       showError(error);
     } finally {
       setLoading(false);
     }
-  }, [authorizationHeader, loggedIn, moduleConfig?.queryUrl, showError]);
+  }, [authorizationHeader, loggedIn, queryUrl, showError]);
 
   useEffect(() => {
     void reload();
@@ -88,10 +102,10 @@ const MapFiles = observer(() => {
 
   const runAction = useCallback(
     async (request: MapFileAction, successMessage: string) => {
-      if (!moduleConfig?.updateUrl) return false;
+      if (!updateUrl) return false;
       try {
         setBusy(true);
-        await postMapFilesJson(moduleConfig.updateUrl, request, authorizationHeader);
+        await postMapFilesJson(updateUrl, request, authorizationHeader);
         messageApi.success(successMessage);
         return true;
       } catch (error) {
@@ -102,28 +116,28 @@ const MapFiles = observer(() => {
         await reload();
       }
     },
-    [authorizationHeader, messageApi, moduleConfig?.updateUrl, reload, showError]
+    [authorizationHeader, messageApi, updateUrl, reload, showError]
   );
 
   const download = useCallback(
     async (map: IMapFile, version: number) => {
-      if (!moduleConfig?.downloadUrl) return;
+      if (!downloadUrl) return;
       try {
-        await downloadMapFile(moduleConfig.downloadUrl, map, version, authorizationHeader);
+        await downloadMapFile(downloadUrl, map, version, authorizationHeader);
       } catch (error) {
         showError(error);
       }
     },
-    [authorizationHeader, moduleConfig?.downloadUrl, showError]
+    [authorizationHeader, downloadUrl, showError]
   );
 
   const onUpload = useCallback(
     async (values: IUploadFormValues, file: File) => {
-      if (!moduleConfig?.addUrl || modalState?.type !== 'upload') return;
+      if (!addUrl || modalState?.type !== 'upload') return;
       try {
         setUploadProgress(0);
         const result = await uploadMapFile(
-          moduleConfig.addUrl,
+          addUrl,
           {
             mapId: modalState.map?.mapId ?? -1,
             file,
@@ -135,7 +149,7 @@ const MapFiles = observer(() => {
           authorizationHeader,
           setUploadProgress
         );
-        messageApi.success(t('mapfiles.Uploaded', { version: result.version }));
+        messageApi.success(t(`${ns}.Uploaded` as const, { version: result.version }));
         setModalState(undefined);
       } catch (error) {
         showError(error);
@@ -144,46 +158,48 @@ const MapFiles = observer(() => {
         await reload();
       }
     },
-    [authorizationHeader, messageApi, modalState, moduleConfig?.addUrl, reload, showError, t]
+    [authorizationHeader, messageApi, modalState, addUrl, reload, showError, ns, t]
   );
 
   const onCheckout = useCallback(
     async (comment?: string) => {
       if (modalState?.type !== 'checkout') return;
       const map = modalState.map;
-      if (await runAction({ action: 'checkout', mapId: map.mapId, comment }, t('mapfiles.CheckedOut'))) {
+      if (await runAction({ action: 'checkout', mapId: map.mapId, comment }, t(`${ns}.CheckedOut` as const))) {
         setModalState(undefined);
         await download(map, map.currentVersion);
       }
     },
-    [download, modalState, runAction, t]
+    [download, modalState, runAction, ns, t]
   );
 
   const onEdit = useCallback(
     async ({ name, description }: IEditFormValues) => {
       if (modalState?.type === 'edit') {
-        if (await runAction({ action: 'edit', mapId: modalState.map.mapId, name, description }, t('mapfiles.Saved')))
+        if (
+          await runAction({ action: 'edit', mapId: modalState.map.mapId, name, description }, t(`${ns}.Saved` as const))
+        )
           setModalState(undefined);
       } else if (modalState?.type === 'import') {
         if (
           await runAction(
             { action: 'import', fileName: modalState.file.fileName, name, description },
-            t('mapfiles.Imported')
+            t(`${ns}.Imported` as const)
           )
         )
           setModalState(undefined);
       }
     },
-    [modalState, runAction, t]
+    [modalState, runAction, ns, t]
   );
 
   const onDelete = useCallback(
     async (map: IMapFile) => {
-      if (!moduleConfig?.deleteUrl) return;
+      if (!deleteUrl) return;
       try {
         setBusy(true);
-        await postMapFilesJson(moduleConfig.deleteUrl, { mapId: map.mapId }, authorizationHeader);
-        messageApi.success(t('mapfiles.Deleted'));
+        await postMapFilesJson(deleteUrl, { mapId: map.mapId }, authorizationHeader);
+        messageApi.success(t(`${ns}.Deleted` as const));
       } catch (error) {
         showError(error);
       } finally {
@@ -191,13 +207,13 @@ const MapFiles = observer(() => {
         await reload();
       }
     },
-    [authorizationHeader, messageApi, moduleConfig?.deleteUrl, reload, showError, t]
+    [authorizationHeader, messageApi, deleteUrl, reload, showError, ns, t]
   );
 
   const columns = useMemo(
     (): TableColumnsType<IMapFile> => [
       {
-        title: t('mapfiles.Name'),
+        title: t(`${ns}.Name` as const),
         dataIndex: 'name',
         key: 'name',
         sorter: (a, b) => a.name.localeCompare(b.name),
@@ -213,19 +229,19 @@ const MapFiles = observer(() => {
         )
       },
       {
-        title: t('mapfiles.File'),
+        title: t(`${ns}.File` as const),
         dataIndex: 'fileName',
         key: 'fileName',
         responsive: ['md']
       },
       {
-        title: t('mapfiles.Version'),
+        title: t(`${ns}.Version` as const),
         dataIndex: 'currentVersion',
         key: 'currentVersion',
         render: (version: number) => `v${version}`
       },
       {
-        title: t('mapfiles.LatestChange'),
+        title: t(`${ns}.LatestChange` as const),
         key: 'latestChange',
         responsive: ['lg'],
         render: (_, map) => {
@@ -241,26 +257,26 @@ const MapFiles = observer(() => {
         }
       },
       {
-        title: t('mapfiles.Status'),
+        title: t(`${ns}.Status` as const),
         key: 'status',
         render: (_, map) =>
           map.checkedOut ? (
             <Tooltip title={map.checkedOut.comment}>
               <Tag color={map.checkedOut.userId === currentUserId ? 'blue' : 'orange'}>
                 {map.checkedOut.userId === currentUserId
-                  ? t('mapfiles.CheckedOutByYou')
-                  : t('mapfiles.CheckedOutBy', { name: map.checkedOut.userName })}
+                  ? t(`${ns}.CheckedOutByYou` as const)
+                  : t(`${ns}.CheckedOutBy` as const, { name: map.checkedOut.userName })}
               </Tag>
               <div>
-                <Text type="secondary">{t('mapfiles.CheckedOutSince', { date: map.checkedOut.date })}</Text>
+                <Text type="secondary">{t(`${ns}.CheckedOutSince` as const, { date: map.checkedOut.date })}</Text>
               </div>
             </Tooltip>
           ) : (
-            <Tag color="green">{t('mapfiles.Available')}</Tag>
+            <Tag color="green">{t(`${ns}.Available` as const)}</Tag>
           )
       },
       {
-        title: t('mapfiles.Actions'),
+        title: t(`${ns}.Actions` as const),
         key: 'actions',
         render: (_, map) => (
           <Space wrap size="small">
@@ -269,25 +285,27 @@ const MapFiles = observer(() => {
               icon={<MaterialIcon icon="download" fontSize={14} />}
               onClick={() => download(map, map.currentVersion)}
             >
-              {t('mapfiles.Download')}
+              {t(`${ns}.Download` as const)}
             </Button>
             {!map.checkedOut ? (
               <Button size="small" disabled={busy} onClick={() => setModalState({ type: 'checkout', map })}>
-                {t('mapfiles.Checkout')}
+                {t(`${ns}.Checkout` as const)}
               </Button>
-            ) : map.checkedOut.userId === currentUserId || isAdmin ? (
+            ) : map.checkedOut.userId === currentUserId || canEdit ? (
               <Popconfirm
-                title={t('mapfiles.ConfirmUndoCheckout')}
+                title={t(`${ns}.ConfirmUndoCheckout` as const)}
                 okText={t('common.Yes')}
                 cancelText={t('common.No')}
-                onConfirm={() => runAction({ action: 'undoCheckout', mapId: map.mapId }, t('mapfiles.CheckoutUndone'))}
+                onConfirm={() =>
+                  runAction({ action: 'undoCheckout', mapId: map.mapId }, t(`${ns}.CheckoutUndone` as const))
+                }
               >
                 <Button size="small" disabled={busy}>
-                  {t('mapfiles.UndoCheckout')}
+                  {t(`${ns}.UndoCheckout` as const)}
                 </Button>
               </Popconfirm>
             ) : null}
-            {isAdmin ? (
+            {canEdit ? (
               <>
                 <Button
                   size="small"
@@ -296,7 +314,7 @@ const MapFiles = observer(() => {
                   disabled={busy}
                   onClick={() => setModalState({ type: 'upload', map })}
                 >
-                  {t('mapfiles.UploadNewVersion')}
+                  {t(`${ns}.UploadNewVersion` as const)}
                 </Button>
                 <Button
                   size="small"
@@ -304,56 +322,58 @@ const MapFiles = observer(() => {
                   disabled={busy}
                   onClick={() => setModalState({ type: 'edit', map })}
                 >
-                  {t('mapfiles.Edit')}
+                  {t(`${ns}.Edit` as const)}
                 </Button>
-                <Popconfirm
-                  title={t('mapfiles.ConfirmDelete')}
-                  okText={t('common.Yes')}
-                  cancelText={t('common.No')}
-                  okButtonProps={{ danger: true }}
-                  onConfirm={() => onDelete(map)}
-                >
-                  <Button
-                    danger
-                    size="small"
-                    icon={<MaterialIcon icon="delete" fontSize={14} />}
-                    disabled={busy}
-                    title={t('mapfiles.Delete')}
-                  />
-                </Popconfirm>
               </>
+            ) : null}
+            {canEdit ? (
+              <Popconfirm
+                title={t(`${ns}.ConfirmDelete` as const)}
+                okText={t('common.Yes')}
+                cancelText={t('common.No')}
+                okButtonProps={{ danger: true }}
+                onConfirm={() => onDelete(map)}
+              >
+                <Button
+                  danger
+                  size="small"
+                  icon={<MaterialIcon icon="delete" fontSize={14} />}
+                  disabled={busy}
+                  title={t(`${ns}.Delete` as const)}
+                />
+              </Popconfirm>
             ) : null}
           </Space>
         )
       }
     ],
-    [busy, currentUserId, download, isAdmin, onDelete, runAction, t]
+    [busy, canEdit, currentUserId, download, onDelete, runAction, ns, t]
   );
 
   const versionColumns = useCallback(
     (map: IMapFile): TableColumnsType<IMapFileVersion> => [
       {
-        title: t('mapfiles.Version'),
+        title: t(`${ns}.Version` as const),
         dataIndex: 'version',
         key: 'version',
         render: (version: number) => (
           <>
-            v{version} {version === map.currentVersion ? <Tag color="green">{t('mapfiles.Current')}</Tag> : null}
+            v{version} {version === map.currentVersion ? <Tag color="green">{t(`${ns}.Current` as const)}</Tag> : null}
           </>
         )
       },
-      { title: t('mapfiles.Date'), dataIndex: 'createdDate', key: 'createdDate' },
-      { title: t('mapfiles.By'), dataIndex: 'createdByName', key: 'createdByName' },
-      { title: t('mapfiles.Comment'), dataIndex: 'comment', key: 'comment' },
+      { title: t(`${ns}.Date` as const), dataIndex: 'createdDate', key: 'createdDate' },
+      { title: t(`${ns}.By` as const), dataIndex: 'createdByName', key: 'createdByName' },
+      { title: t(`${ns}.Comment` as const), dataIndex: 'comment', key: 'comment' },
       {
-        title: t('mapfiles.Size'),
+        title: t(`${ns}.Size` as const),
         dataIndex: 'fileSize',
         key: 'fileSize',
         responsive: ['md'],
         render: (size: number) => formatFileSize(size)
       },
       {
-        title: t('mapfiles.Actions'),
+        title: t(`${ns}.Actions` as const),
         key: 'actions',
         render: (_, version) => (
           <Space size="small">
@@ -362,11 +382,11 @@ const MapFiles = observer(() => {
               icon={<MaterialIcon icon="download" fontSize={14} />}
               onClick={() => download(map, version.version)}
             >
-              {t('mapfiles.Download')}
+              {t(`${ns}.Download` as const)}
             </Button>
-            {isAdmin && version.version !== map.currentVersion ? (
+            {canEdit && version.version !== map.currentVersion ? (
               <Popconfirm
-                title={t('mapfiles.ConfirmRestore', { version: version.version })}
+                title={t(`${ns}.ConfirmRestore` as const, { version: version.version })}
                 okText={t('common.Yes')}
                 cancelText={t('common.No')}
                 onConfirm={() =>
@@ -377,12 +397,12 @@ const MapFiles = observer(() => {
                       version: version.version,
                       force: !!map.checkedOut && map.checkedOut.userId !== currentUserId
                     },
-                    t('mapfiles.Restored', { version: version.version })
+                    t(`${ns}.Restored` as const, { version: version.version })
                   )
                 }
               >
                 <Button size="small" icon={<MaterialIcon icon="rollback" fontSize={14} />} disabled={busy}>
-                  {t('mapfiles.Restore')}
+                  {t(`${ns}.Restore` as const)}
                 </Button>
               </Popconfirm>
             ) : null}
@@ -390,21 +410,21 @@ const MapFiles = observer(() => {
         )
       }
     ],
-    [busy, currentUserId, download, isAdmin, runAction, t]
+    [busy, canEdit, currentUserId, download, runAction, ns, t]
   );
 
   const untrackedColumns = useMemo(
     (): TableColumnsType<IUntrackedMapFile> => [
-      { title: t('mapfiles.File'), dataIndex: 'fileName', key: 'fileName' },
+      { title: t(`${ns}.File` as const), dataIndex: 'fileName', key: 'fileName' },
       {
-        title: t('mapfiles.Size'),
+        title: t(`${ns}.Size` as const),
         dataIndex: 'fileSize',
         key: 'fileSize',
         render: (size: number) => formatFileSize(size)
       },
-      { title: t('mapfiles.Modified'), dataIndex: 'modifiedDate', key: 'modifiedDate' },
+      { title: t(`${ns}.Modified` as const), dataIndex: 'modifiedDate', key: 'modifiedDate' },
       {
-        title: t('mapfiles.Actions'),
+        title: t(`${ns}.Actions` as const),
         key: 'actions',
         render: (_, file) => (
           <Button
@@ -412,12 +432,12 @@ const MapFiles = observer(() => {
             disabled={busy || !file.canImport}
             onClick={() => setModalState({ type: 'import', file })}
           >
-            {t('mapfiles.StartVersionControl')}
+            {t(`${ns}.StartVersionControl` as const)}
           </Button>
         )
       }
     ],
-    [busy, t]
+    [busy, ns, t]
   );
 
   const editInitialValues = useMemo(
@@ -430,11 +450,11 @@ const MapFiles = observer(() => {
     [modalState]
   );
 
-  if (!moduleConfig?.queryUrl) {
-    return <Alert showIcon type="error" title={t('mapfiles.MissingConfig')} />;
+  if (!queryUrl) {
+    return <Alert showIcon type="error" title={t(`${ns}.MissingConfig` as const)} />;
   }
   if (!loggedIn) {
-    return <Alert showIcon type="warning" title={t('mapfiles.LoginRequired')} />;
+    return <Alert showIcon type="warning" title={t(`${ns}.LoginRequired` as const)} />;
   }
   if (loading && !data) {
     return (
@@ -449,20 +469,20 @@ const MapFiles = observer(() => {
       {contextHolder}
       <Space wrap style={{ width: '100%', justifyContent: 'space-between' }}>
         <Title level={3} style={{ margin: 0 }}>
-          {t('mapfiles.Title')}
+          {t(`${ns}.Title` as const)}
         </Title>
-        {isAdmin ? (
+        {canEdit ? (
           <Button
             type="primary"
             icon={<MaterialIcon icon="cloud-upload" fontSize={16} />}
             onClick={() => setModalState({ type: 'upload' })}
           >
-            {t('mapfiles.UploadNewMap')}
+            {t(`${ns}.UploadNewMap` as const)}
           </Button>
         ) : null}
       </Space>
       <Paragraph type="secondary" style={{ marginTop: 8 }}>
-        {t('mapfiles.Intro')} {!isAdmin ? t('mapfiles.AdminOnly') : null}
+        {t(`${ns}.Intro` as const)} {!canEdit ? t(`${ns}.AdminOnly` as const) : null}
       </Paragraph>
       <Table<IMapFile>
         rowKey="mapId"
@@ -471,7 +491,7 @@ const MapFiles = observer(() => {
         columns={columns}
         dataSource={data?.maps ?? []}
         pagination={false}
-        locale={{ emptyText: t('mapfiles.NoMaps') }}
+        locale={{ emptyText: t(`${ns}.NoMaps` as const) }}
         expandable={{
           expandedRowRender: map => (
             <Table<IMapFileVersion>
@@ -484,10 +504,10 @@ const MapFiles = observer(() => {
           )
         }}
       />
-      {isAdmin && data && data.untrackedFiles.length > 0 ? (
+      {canEdit && data && data.untrackedFiles.length > 0 ? (
         <>
           <Title level={5} style={{ marginTop: 24 }}>
-            {t('mapfiles.UntrackedTitle')}
+            {t(`${ns}.UntrackedTitle` as const)}
           </Title>
           <Table<IUntrackedMapFile>
             rowKey="fileName"
@@ -501,6 +521,7 @@ const MapFiles = observer(() => {
       {modalState?.type === 'upload' ? (
         <UploadMapFileModal
           open
+          kind={kind}
           map={modalState.map}
           currentUserId={currentUserId}
           progress={uploadProgress}
@@ -511,6 +532,7 @@ const MapFiles = observer(() => {
       {modalState?.type === 'checkout' ? (
         <CheckoutMapFileModal
           open
+          kind={kind}
           map={modalState.map}
           loading={busy}
           onOk={onCheckout}
@@ -525,12 +547,13 @@ const MapFiles = observer(() => {
               ? `import${modalState.file.fileName}`
               : 'none'
         }
+        kind={kind}
         open={modalState?.type === 'edit' || modalState?.type === 'import'}
         title={
           modalState?.type === 'import'
-            ? `${t('mapfiles.StartVersionControl')} – ${modalState.file.fileName}`
+            ? `${t(`${ns}.StartVersionControl` as const)} – ${modalState.file.fileName}`
             : modalState?.type === 'edit'
-              ? `${t('mapfiles.Edit')} – ${modalState.map.name}`
+              ? `${t(`${ns}.Edit` as const)} – ${modalState.map.name}`
               : ''
         }
         initialValues={editInitialValues}
