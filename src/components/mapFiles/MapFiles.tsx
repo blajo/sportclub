@@ -72,6 +72,7 @@ const MapFiles = observer(({ kind = 'map' }: IMapFilesProps) => {
   const authorizationHeader = sessionModel.authorizationHeader;
 
   const isAdmin = data?.isAdmin ?? false;
+  const canEdit = data?.canEdit ?? isAdmin;
   const currentUserId = data?.userId ?? 0;
 
   const showError = useCallback(
@@ -291,7 +292,7 @@ const MapFiles = observer(({ kind = 'map' }: IMapFilesProps) => {
               <Button size="small" disabled={busy} onClick={() => setModalState({ type: 'checkout', map })}>
                 {t(`${ns}.Checkout` as const)}
               </Button>
-            ) : map.checkedOut.userId === currentUserId || isAdmin ? (
+            ) : map.checkedOut.userId === currentUserId || canEdit ? (
               <Popconfirm
                 title={t(`${ns}.ConfirmUndoCheckout` as const)}
                 okText={t('common.Yes')}
@@ -305,7 +306,7 @@ const MapFiles = observer(({ kind = 'map' }: IMapFilesProps) => {
                 </Button>
               </Popconfirm>
             ) : null}
-            {isAdmin ? (
+            {canEdit ? (
               <>
                 <Button
                   size="small"
@@ -324,28 +325,30 @@ const MapFiles = observer(({ kind = 'map' }: IMapFilesProps) => {
                 >
                   {t(`${ns}.Edit` as const)}
                 </Button>
-                <Popconfirm
-                  title={t(`${ns}.ConfirmDelete` as const)}
-                  okText={t('common.Yes')}
-                  cancelText={t('common.No')}
-                  okButtonProps={{ danger: true }}
-                  onConfirm={() => onDelete(map)}
-                >
-                  <Button
-                    danger
-                    size="small"
-                    icon={<MaterialIcon icon="delete" fontSize={14} />}
-                    disabled={busy}
-                    title={t(`${ns}.Delete` as const)}
-                  />
-                </Popconfirm>
               </>
+            ) : null}
+            {isAdmin ? (
+              <Popconfirm
+                title={t(`${ns}.ConfirmDelete` as const)}
+                okText={t('common.Yes')}
+                cancelText={t('common.No')}
+                okButtonProps={{ danger: true }}
+                onConfirm={() => onDelete(map)}
+              >
+                <Button
+                  danger
+                  size="small"
+                  icon={<MaterialIcon icon="delete" fontSize={14} />}
+                  disabled={busy}
+                  title={t(`${ns}.Delete` as const)}
+                />
+              </Popconfirm>
             ) : null}
           </Space>
         )
       }
     ],
-    [busy, currentUserId, download, isAdmin, onDelete, runAction, ns, t]
+    [busy, canEdit, currentUserId, download, isAdmin, onDelete, runAction, ns, t]
   );
 
   const versionColumns = useCallback(
@@ -382,7 +385,7 @@ const MapFiles = observer(({ kind = 'map' }: IMapFilesProps) => {
             >
               {t(`${ns}.Download` as const)}
             </Button>
-            {isAdmin && version.version !== map.currentVersion ? (
+            {canEdit && version.version !== map.currentVersion ? (
               <Popconfirm
                 title={t(`${ns}.ConfirmRestore` as const, { version: version.version })}
                 okText={t('common.Yes')}
@@ -408,7 +411,7 @@ const MapFiles = observer(({ kind = 'map' }: IMapFilesProps) => {
         )
       }
     ],
-    [busy, currentUserId, download, isAdmin, runAction, ns, t]
+    [busy, canEdit, currentUserId, download, runAction, ns, t]
   );
 
   const untrackedColumns = useMemo(
@@ -469,7 +472,7 @@ const MapFiles = observer(({ kind = 'map' }: IMapFilesProps) => {
         <Title level={3} style={{ margin: 0 }}>
           {t(`${ns}.Title` as const)}
         </Title>
-        {isAdmin ? (
+        {canEdit ? (
           <Button
             type="primary"
             icon={<MaterialIcon icon="cloud-upload" fontSize={16} />}
@@ -480,7 +483,7 @@ const MapFiles = observer(({ kind = 'map' }: IMapFilesProps) => {
         ) : null}
       </Space>
       <Paragraph type="secondary" style={{ marginTop: 8 }}>
-        {t(`${ns}.Intro` as const)} {!isAdmin ? t(`${ns}.AdminOnly` as const) : null}
+        {t(`${ns}.Intro` as const)} {!canEdit ? t(`${ns}.AdminOnly` as const) : null}
       </Paragraph>
       <Table<IMapFile>
         rowKey="mapId"
@@ -502,7 +505,7 @@ const MapFiles = observer(({ kind = 'map' }: IMapFilesProps) => {
           )
         }}
       />
-      {isAdmin && data && data.untrackedFiles.length > 0 ? (
+      {canEdit && data && data.untrackedFiles.length > 0 ? (
         <>
           <Title level={5} style={{ marginTop: 24 }}>
             {t(`${ns}.UntrackedTitle` as const)}

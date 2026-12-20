@@ -38,6 +38,9 @@ export interface IUntrackedMapFile {
 export interface IMapFilesResponse {
   userId: number;
   isAdmin: boolean;
+  // May upload and change files of this kind: administrators, and for course
+  // files also Arrangemangsansvarig. Only administrators may stop version control.
+  canEdit: boolean;
   maps: IMapFile[];
   untrackedFiles: IUntrackedMapFile[];
 }

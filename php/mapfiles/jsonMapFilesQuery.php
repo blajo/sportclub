@@ -7,8 +7,10 @@
 //# Lists all version controlled map files (?type=map) or    #
 //# course files (?type=course) with their versions and      #
 //# checkout status. Requires a logged in user.              #
-//# Administrators also get the files in the kartfiler or    #
-//# banfiler folder that are not yet version controlled.     #
+//# Editors (administrators, and for course files also      #
+//# Arrangemangsansvarig) also get the files in the          #
+//# kartfiler or banfiler folder that are not yet version    #
+//# controlled.                                              #
 //############################################################
 
 include_once($_SERVER["DOCUMENT_ROOT"] . "/include/mapfiles.php");
@@ -18,6 +20,7 @@ global $user_id;
 
 OpenDatabase();
 $isAdmin = MapFilesIsAdmin();
+$canEdit = MapFilesCanEdit();
 
 $userNameSql = "TRIM(CONCAT(IFNULL(u.first_name, ''), ' ', IFNULL(u.last_name, '')))";
 
@@ -82,7 +85,7 @@ while ($row = \db\mysql_fetch_assoc($result))
 // Files in the kartfiler/banfiler folder that are not version controlled yet,
 // so an administrator can start tracking files that already exist there.
 $untrackedFiles = array();
-if ($isAdmin && is_dir(MapFilesDir()))
+if ($canEdit && is_dir(MapFilesDir()))
 {
   $tracked = array();
   foreach ($maps as $map)
@@ -110,6 +113,7 @@ CloseDatabase();
 MapFilesSendJson(array(
   'userId' => intval($user_id),
   'isAdmin' => $isAdmin,
+  'canEdit' => $canEdit,
   'maps' => array_values($maps),
   'untrackedFiles' => $untrackedFiles
 ));

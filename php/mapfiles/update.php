@@ -9,16 +9,19 @@
 //#   { action: 'checkout', mapId, comment }                 #
 //#       Logged in users. Locks the file for revision.      #
 //#   { action: 'undoCheckout', mapId }                      #
-//#       The user who checked out, or an administrator.     #
+//#       The user who checked out, or an editor.            #
 //#   { action: 'restore', mapId, version, comment, force }  #
-//#       Administrators. Makes an old version current again #
+//#       Editors. Makes an old version current again        #
 //#       by adding it as a new version.                     #
 //#   { action: 'edit', mapId, name, description }           #
-//#       Administrators.                                    #
+//#       Editors.                                           #
 //#   { action: 'import', fileName, name, description }      #
-//#       Administrators. Starts version control of a file   #
+//#       Editors. Starts version control of a file          #
 //#       that already exists in the kartfiler or banfiler   #
 //#       folder.                                            #
+//# Editors are the administrators, and for course files    #
+//# also Arrangemangsansvarig (MAPFILES_TYPES in            #
+//# include/mapfiles.php).                                   #
 //############################################################
 
 include_once($_SERVER["DOCUMENT_ROOT"] . "/include/mapfiles.php");
@@ -58,9 +61,9 @@ switch ($input->action)
     {
       break;
     }
-    if (intval($map['CHECKED_OUT_BY_USER_ID']) !== intval($user_id) && !MapFilesIsAdmin())
+    if (intval($map['CHECKED_OUT_BY_USER_ID']) !== intval($user_id) && !MapFilesCanEdit())
     {
-      MapFilesFail(403, 'Endast den som checkat ut ' . MapFilesNoun(false) . ', eller en administratör, kan ångra utcheckningen.');
+      MapFilesFail(403, 'Endast den som checkat ut ' . MapFilesNoun(false) . ', eller den som får ändra filerna, kan ångra utcheckningen.');
     }
     MapFilesQuery(sprintf(
       "UPDATE MAP_FILES SET CHECKED_OUT_BY_USER_ID = NULL, CHECKED_OUT_DATE = NULL, CHECKED_OUT_COMMENT = NULL WHERE MAP_ID = %d",
@@ -68,7 +71,7 @@ switch ($input->action)
     break;
 
   case 'restore':
-    MapFilesRequireAdmin();
+    MapFilesRequireEditor();
     $map = MapFilesGetMap(isset($input->mapId) ? $input->mapId : 0, true);
     $version = isset($input->version) ? intval($input->version) : 0;
     $old = MapFilesGetVersion($map['MAP_ID'], $version);
@@ -94,7 +97,7 @@ switch ($input->action)
     break;
 
   case 'edit':
-    MapFilesRequireAdmin();
+    MapFilesRequireEditor();
     $map = MapFilesGetMap(isset($input->mapId) ? $input->mapId : 0, true);
     $name = isset($input->name) ? trim($input->name) : '';
     if ($name === '')
@@ -109,7 +112,7 @@ switch ($input->action)
     break;
 
   case 'import':
-    MapFilesRequireAdmin();
+    MapFilesRequireEditor();
     $fileName = isset($input->fileName) ? $input->fileName : '';
     if (MapFilesSanitizeFileName($fileName) !== $fileName)
     {

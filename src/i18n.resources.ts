@@ -70,11 +70,11 @@ const courseFilesEn: typeof mapFilesEn = {
     'Version control of the club course files. The current version of every file is published in the folder maptiles/orienteering/banfiler, where the Kartfickan app fetches it.',
   LoginRequired: 'You need to log in to see the course files.',
   MissingConfig: 'Missing configuration for course files, please contact the administrator',
-  AdminOnly: 'Only administrators can upload new course files.',
+  AdminOnly: 'Only administrators and event managers can upload new course files.',
   UploadNewMap: 'Upload new course file',
   FileName: 'File name in the banfiler folder',
   CheckoutInfo:
-    'When you check out the course file it is locked for others who want to revise it, and the current version is downloaded. When you are done, give the revised file to an administrator who uploads it as a new version, which releases the checkout.',
+    'When you check out the course file it is locked for others who want to revise it, and the current version is downloaded. When you are done, upload the revised file as a new version, or give it to an administrator or event manager who does it. That releases the checkout.',
   ConfirmDelete:
     'Stop version control of this course file? All old versions are deleted. The current file stays in the banfiler folder.',
   ForceUpload: 'The course file is checked out by {{name}}. Upload anyway and release the checkout',
@@ -154,11 +154,11 @@ const courseFilesSv: typeof mapFilesSv = {
     'Versionshantering av klubbens banfiler. Den aktuella versionen av varje fil publiceras i mappen maptiles/orienteering/banfiler, där appen Kartfickan hämtar den.',
   LoginRequired: 'Du måste logga in för att se banfilerna.',
   MissingConfig: 'Konfiguration saknas för banfiler, kontakta administratören',
-  AdminOnly: 'Endast administratörer kan ladda upp nya banfiler.',
+  AdminOnly: 'Endast administratörer och arrangemangsansvariga kan ladda upp nya banfiler.',
   UploadNewMap: 'Ladda upp ny banfil',
   FileName: 'Filnamn i banfiler-mappen',
   CheckoutInfo:
-    'När du checkar ut banfilen låses den för andra som vill revidera den, och den aktuella versionen laddas ner. När du är klar lämnar du den reviderade filen till en administratör som laddar upp den som en ny version, då släpps utcheckningen.',
+    'När du checkar ut banfilen låses den för andra som vill revidera den, och den aktuella versionen laddas ner. När du är klar laddar du upp den reviderade filen som en ny version, eller lämnar den till en administratör eller arrangemangsansvarig som gör det. Då släpps utcheckningen.',
   ConfirmDelete:
     'Sluta versionshantera banfilen? Alla gamla versioner raderas. Den aktuella filen ligger kvar i banfiler-mappen.',
   ForceUpload: 'Banfilen är utcheckad av {{name}}. Ladda upp ändå och släpp utcheckningen',
