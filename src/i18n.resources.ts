@@ -1,5 +1,175 @@
 export const defaultNS = 'translation';
 
+// The map and course file pages share one component; the course texts only
+// replace the ones that name maps or the kartfiler folder.
+const mapFilesEn = {
+  Title: 'Map files',
+  Intro:
+    'Version control of the club maps. The current version of every map is published in the folder maptiles/orienteering/kartfiler, where the Kartfickan app fetches it.',
+  LoginRequired: 'You need to log in to see the map files.',
+  MissingConfig: 'Missing configuration for map files, please contact the administrator',
+  AdminOnly: 'Only administrators can upload new map files.',
+  UploadNewMap: 'Upload new map',
+  UploadNewVersion: 'Upload new version',
+  Name: 'Name',
+  Description: 'Description',
+  File: 'File',
+  FileName: 'File name in the kartfiler folder',
+  Version: 'Version',
+  Versions: 'Versions',
+  LatestChange: 'Latest change',
+  Status: 'Status',
+  Available: 'Available',
+  CheckedOutBy: 'Checked out by {{name}}',
+  CheckedOutByYou: 'Checked out by you',
+  CheckedOutSince: 'since {{date}}',
+  Comment: 'Comment',
+  VersionComment: 'What has changed?',
+  CheckoutComment: 'What will you revise? (optional)',
+  Size: 'Size',
+  Date: 'Date',
+  By: 'By',
+  Actions: 'Actions',
+  Download: 'Download',
+  Checkout: 'Check out',
+  CheckoutTitle: 'Check out {{name}}',
+  CheckoutInfo:
+    'When you check out the map it is locked for others who want to revise it, and the current version is downloaded. When you are done, give the revised file to an administrator who uploads it as a new version, which releases the checkout.',
+  UndoCheckout: 'Undo checkout',
+  ConfirmUndoCheckout: 'Undo the checkout? Changes not uploaded as a new version will not be kept.',
+  Edit: 'Edit',
+  Delete: 'Stop version control',
+  ConfirmDelete:
+    'Stop version control of this map? All old versions are deleted. The current file stays in the kartfiler folder.',
+  Restore: 'Restore',
+  ConfirmRestore: 'Make version {{version}} the current version? It is added as a new version.',
+  Current: 'Current',
+  ForceUpload: 'The map is checked out by {{name}}. Upload anyway and release the checkout',
+  SelectFile: 'Click or drag a map file here',
+  AllowedTypes: 'Allowed file types: {{types}}',
+  NoFile: 'Choose a file to upload',
+  SameFileType: 'The new version must have the same file type (.{{ext}}) as the map',
+  Uploading: 'Uploading…',
+  Uploaded: 'Version {{version}} was uploaded and published',
+  CheckedOut: 'The map is checked out to you',
+  CheckoutUndone: 'The checkout was undone',
+  Saved: 'Saved',
+  Deleted: 'The map is no longer version controlled',
+  Restored: 'Version {{version}} is now the current version',
+  Imported: 'The file is now version controlled',
+  NoMaps: 'There are no version controlled maps yet',
+  UntrackedTitle: 'Files in the kartfiler folder that are not version controlled',
+  StartVersionControl: 'Start version control',
+  Modified: 'Modified'
+};
+
+const courseFilesEn: typeof mapFilesEn = {
+  ...mapFilesEn,
+  Title: 'Course files',
+  Intro:
+    'Version control of the club course files. The current version of every file is published in the folder maptiles/orienteering/banfiler, where the Kartfickan app fetches it.',
+  LoginRequired: 'You need to log in to see the course files.',
+  MissingConfig: 'Missing configuration for course files, please contact the administrator',
+  AdminOnly: 'Only administrators can upload new course files.',
+  UploadNewMap: 'Upload new course file',
+  FileName: 'File name in the banfiler folder',
+  CheckoutInfo:
+    'When you check out the course file it is locked for others who want to revise it, and the current version is downloaded. When you are done, give the revised file to an administrator who uploads it as a new version, which releases the checkout.',
+  ConfirmDelete:
+    'Stop version control of this course file? All old versions are deleted. The current file stays in the banfiler folder.',
+  ForceUpload: 'The course file is checked out by {{name}}. Upload anyway and release the checkout',
+  SelectFile: 'Click or drag a course file here',
+  SameFileType: 'The new version must have the same file type (.{{ext}}) as the course file',
+  CheckedOut: 'The course file is checked out to you',
+  Deleted: 'The course file is no longer version controlled',
+  NoMaps: 'There are no version controlled course files yet',
+  UntrackedTitle: 'Files in the banfiler folder that are not version controlled'
+};
+
+const mapFilesSv = {
+  Title: 'Kartfiler',
+  Intro:
+    'Versionshantering av klubbens kartor. Den aktuella versionen av varje karta publiceras i mappen maptiles/orienteering/kartfiler, där appen Kartfickan hämtar den.',
+  LoginRequired: 'Du måste logga in för att se kartfilerna.',
+  MissingConfig: 'Konfiguration saknas för kartfiler, kontakta administratören',
+  AdminOnly: 'Endast administratörer kan ladda upp nya kartfiler.',
+  UploadNewMap: 'Ladda upp ny karta',
+  UploadNewVersion: 'Ladda upp ny version',
+  Name: 'Namn',
+  Description: 'Beskrivning',
+  File: 'Fil',
+  FileName: 'Filnamn i kartfiler-mappen',
+  Version: 'Version',
+  Versions: 'Versioner',
+  LatestChange: 'Senaste ändring',
+  Status: 'Status',
+  Available: 'Tillgänglig',
+  CheckedOutBy: 'Utcheckad av {{name}}',
+  CheckedOutByYou: 'Utcheckad av dig',
+  CheckedOutSince: 'sedan {{date}}',
+  Comment: 'Kommentar',
+  VersionComment: 'Vad har ändrats?',
+  CheckoutComment: 'Vad ska du revidera? (frivilligt)',
+  Size: 'Storlek',
+  Date: 'Datum',
+  By: 'Av',
+  Actions: 'Åtgärder',
+  Download: 'Ladda ner',
+  Checkout: 'Checka ut',
+  CheckoutTitle: 'Checka ut {{name}}',
+  CheckoutInfo:
+    'När du checkar ut kartan låses den för andra som vill revidera den, och den aktuella versionen laddas ner. När du är klar lämnar du den reviderade filen till en administratör som laddar upp den som en ny version, då släpps utcheckningen.',
+  UndoCheckout: 'Ångra utcheckning',
+  ConfirmUndoCheckout: 'Ångra utcheckningen? Ändringar som inte laddats upp som ny version sparas inte.',
+  Edit: 'Redigera',
+  Delete: 'Sluta versionshantera',
+  ConfirmDelete:
+    'Sluta versionshantera kartan? Alla gamla versioner raderas. Den aktuella filen ligger kvar i kartfiler-mappen.',
+  Restore: 'Återställ',
+  ConfirmRestore: 'Göra version {{version}} till aktuell version? Den läggs till som en ny version.',
+  Current: 'Aktuell',
+  ForceUpload: 'Kartan är utcheckad av {{name}}. Ladda upp ändå och släpp utcheckningen',
+  SelectFile: 'Klicka eller dra hit en kartfil',
+  AllowedTypes: 'Tillåtna filtyper: {{types}}',
+  NoFile: 'Välj en fil att ladda upp',
+  SameFileType: 'Den nya versionen måste ha samma filtyp (.{{ext}}) som kartan',
+  Uploading: 'Laddar upp…',
+  Uploaded: 'Version {{version}} laddades upp och publicerades',
+  CheckedOut: 'Kartan är utcheckad till dig',
+  CheckoutUndone: 'Utcheckningen ångrades',
+  Saved: 'Sparat',
+  Deleted: 'Kartan versionshanteras inte längre',
+  Restored: 'Version {{version}} är nu aktuell version',
+  Imported: 'Filen versionshanteras nu',
+  NoMaps: 'Det finns inga versionshanterade kartor ännu',
+  UntrackedTitle: 'Filer i kartfiler-mappen som inte versionshanteras',
+  StartVersionControl: 'Börja versionshantera',
+  Modified: 'Ändrad'
+};
+
+const courseFilesSv: typeof mapFilesSv = {
+  ...mapFilesSv,
+  Title: 'Banfiler',
+  Intro:
+    'Versionshantering av klubbens banfiler. Den aktuella versionen av varje fil publiceras i mappen maptiles/orienteering/banfiler, där appen Kartfickan hämtar den.',
+  LoginRequired: 'Du måste logga in för att se banfilerna.',
+  MissingConfig: 'Konfiguration saknas för banfiler, kontakta administratören',
+  AdminOnly: 'Endast administratörer kan ladda upp nya banfiler.',
+  UploadNewMap: 'Ladda upp ny banfil',
+  FileName: 'Filnamn i banfiler-mappen',
+  CheckoutInfo:
+    'När du checkar ut banfilen låses den för andra som vill revidera den, och den aktuella versionen laddas ner. När du är klar lämnar du den reviderade filen till en administratör som laddar upp den som en ny version, då släpps utcheckningen.',
+  ConfirmDelete:
+    'Sluta versionshantera banfilen? Alla gamla versioner raderas. Den aktuella filen ligger kvar i banfiler-mappen.',
+  ForceUpload: 'Banfilen är utcheckad av {{name}}. Ladda upp ändå och släpp utcheckningen',
+  SelectFile: 'Klicka eller dra hit en banfil',
+  SameFileType: 'Den nya versionen måste ha samma filtyp (.{{ext}}) som banfilen',
+  CheckedOut: 'Banfilen är utcheckad till dig',
+  Deleted: 'Banfilen versionshanteras inte längre',
+  NoMaps: 'Det finns inga versionshanterade banfiler ännu',
+  UntrackedTitle: 'Filer i banfiler-mappen som inte versionshanteras'
+};
+
 export const resources = {
   en: {
     translation: {
@@ -182,7 +352,8 @@ export const resources = {
         Photo: 'Photo',
         HTMLEditor: 'Make new page',
         Files: 'Files',
-        MapFiles: 'Map files'
+        MapFiles: 'Map files',
+        CourseFiles: 'Course files'
       },
       news: {
         Add: 'Add',
@@ -502,66 +673,8 @@ export const resources = {
         Canceled: 'Canceled',
         Reported: 'Reported'
       },
-      mapfiles: {
-        Title: 'Map files',
-        Intro:
-          'Version control of the club maps. The current version of every map is published in the folder maptiles/orienteering/kartfiler, where the Kartfickan app fetches it.',
-        LoginRequired: 'You need to log in to see the map files.',
-        MissingConfig: 'Missing configuration for map files, please contact the administrator',
-        AdminOnly: 'Only administrators can upload new map files.',
-        UploadNewMap: 'Upload new map',
-        UploadNewVersion: 'Upload new version',
-        Name: 'Name',
-        Description: 'Description',
-        File: 'File',
-        FileName: 'File name in the kartfiler folder',
-        Version: 'Version',
-        Versions: 'Versions',
-        LatestChange: 'Latest change',
-        Status: 'Status',
-        Available: 'Available',
-        CheckedOutBy: 'Checked out by {{name}}',
-        CheckedOutByYou: 'Checked out by you',
-        CheckedOutSince: 'since {{date}}',
-        Comment: 'Comment',
-        VersionComment: 'What has changed?',
-        CheckoutComment: 'What will you revise? (optional)',
-        Size: 'Size',
-        Date: 'Date',
-        By: 'By',
-        Actions: 'Actions',
-        Download: 'Download',
-        Checkout: 'Check out',
-        CheckoutTitle: 'Check out {{name}}',
-        CheckoutInfo:
-          'When you check out the map it is locked for others who want to revise it, and the current version is downloaded. When you are done, give the revised file to an administrator who uploads it as a new version, which releases the checkout.',
-        UndoCheckout: 'Undo checkout',
-        ConfirmUndoCheckout: 'Undo the checkout? Changes not uploaded as a new version will not be kept.',
-        Edit: 'Edit',
-        Delete: 'Stop version control',
-        ConfirmDelete:
-          'Stop version control of this map? All old versions are deleted. The current file stays in the kartfiler folder.',
-        Restore: 'Restore',
-        ConfirmRestore: 'Make version {{version}} the current version? It is added as a new version.',
-        Current: 'Current',
-        ForceUpload: 'The map is checked out by {{name}}. Upload anyway and release the checkout',
-        SelectFile: 'Click or drag a map file here',
-        AllowedTypes: 'Allowed file types: {{types}}',
-        NoFile: 'Choose a file to upload',
-        SameFileType: 'The new version must have the same file type (.{{ext}}) as the map',
-        Uploading: 'Uploading…',
-        Uploaded: 'Version {{version}} was uploaded and published',
-        CheckedOut: 'The map is checked out to you',
-        CheckoutUndone: 'The checkout was undone',
-        Saved: 'Saved',
-        Deleted: 'The map is no longer version controlled',
-        Restored: 'Version {{version}} is now the current version',
-        Imported: 'The file is now version controlled',
-        NoMaps: 'There are no version controlled maps yet',
-        UntrackedTitle: 'Files in the kartfiler folder that are not version controlled',
-        StartVersionControl: 'Start version control',
-        Modified: 'Modified'
-      }
+      mapfiles: mapFilesEn,
+      coursefiles: courseFilesEn
     }
   },
   sv: {
@@ -745,7 +858,8 @@ export const resources = {
         Photo: 'Foto',
         HTMLEditor: 'Skapa ny sida',
         Files: 'Filer',
-        MapFiles: 'Kartfiler'
+        MapFiles: 'Kartfiler',
+        CourseFiles: 'Banfiler'
       },
       news: {
         Add: 'Lägg till',
@@ -1066,66 +1180,8 @@ export const resources = {
         Canceled: 'Inställt',
         Reported: 'Rapporterad'
       },
-      mapfiles: {
-        Title: 'Kartfiler',
-        Intro:
-          'Versionshantering av klubbens kartor. Den aktuella versionen av varje karta publiceras i mappen maptiles/orienteering/kartfiler, där appen Kartfickan hämtar den.',
-        LoginRequired: 'Du måste logga in för att se kartfilerna.',
-        MissingConfig: 'Konfiguration saknas för kartfiler, kontakta administratören',
-        AdminOnly: 'Endast administratörer kan ladda upp nya kartfiler.',
-        UploadNewMap: 'Ladda upp ny karta',
-        UploadNewVersion: 'Ladda upp ny version',
-        Name: 'Namn',
-        Description: 'Beskrivning',
-        File: 'Fil',
-        FileName: 'Filnamn i kartfiler-mappen',
-        Version: 'Version',
-        Versions: 'Versioner',
-        LatestChange: 'Senaste ändring',
-        Status: 'Status',
-        Available: 'Tillgänglig',
-        CheckedOutBy: 'Utcheckad av {{name}}',
-        CheckedOutByYou: 'Utcheckad av dig',
-        CheckedOutSince: 'sedan {{date}}',
-        Comment: 'Kommentar',
-        VersionComment: 'Vad har ändrats?',
-        CheckoutComment: 'Vad ska du revidera? (frivilligt)',
-        Size: 'Storlek',
-        Date: 'Datum',
-        By: 'Av',
-        Actions: 'Åtgärder',
-        Download: 'Ladda ner',
-        Checkout: 'Checka ut',
-        CheckoutTitle: 'Checka ut {{name}}',
-        CheckoutInfo:
-          'När du checkar ut kartan låses den för andra som vill revidera den, och den aktuella versionen laddas ner. När du är klar lämnar du den reviderade filen till en administratör som laddar upp den som en ny version, då släpps utcheckningen.',
-        UndoCheckout: 'Ångra utcheckning',
-        ConfirmUndoCheckout: 'Ångra utcheckningen? Ändringar som inte laddats upp som ny version sparas inte.',
-        Edit: 'Redigera',
-        Delete: 'Sluta versionshantera',
-        ConfirmDelete:
-          'Sluta versionshantera kartan? Alla gamla versioner raderas. Den aktuella filen ligger kvar i kartfiler-mappen.',
-        Restore: 'Återställ',
-        ConfirmRestore: 'Göra version {{version}} till aktuell version? Den läggs till som en ny version.',
-        Current: 'Aktuell',
-        ForceUpload: 'Kartan är utcheckad av {{name}}. Ladda upp ändå och släpp utcheckningen',
-        SelectFile: 'Klicka eller dra hit en kartfil',
-        AllowedTypes: 'Tillåtna filtyper: {{types}}',
-        NoFile: 'Välj en fil att ladda upp',
-        SameFileType: 'Den nya versionen måste ha samma filtyp (.{{ext}}) som kartan',
-        Uploading: 'Laddar upp…',
-        Uploaded: 'Version {{version}} laddades upp och publicerades',
-        CheckedOut: 'Kartan är utcheckad till dig',
-        CheckoutUndone: 'Utcheckningen ångrades',
-        Saved: 'Sparat',
-        Deleted: 'Kartan versionshanteras inte längre',
-        Restored: 'Version {{version}} är nu aktuell version',
-        Imported: 'Filen versionshanteras nu',
-        NoMaps: 'Det finns inga versionshanterade kartor ännu',
-        UntrackedTitle: 'Filer i kartfiler-mappen som inte versionshanteras',
-        StartVersionControl: 'Börja versionshantera',
-        Modified: 'Ändrad'
-      }
+      mapfiles: mapFilesSv,
+      coursefiles: courseFilesSv
     }
   }
 };

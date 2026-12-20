@@ -4,10 +4,11 @@
 //# Created: 2026-12-14                                      #
 //# Author:  JohBla                                          #
 //# -------------------------------------------------------- #
-//# Lists all version controlled map files with their        #
-//# versions and checkout status. Requires a logged in user. #
-//# Administrators also get the files in the kartfiler       #
-//# folder that are not yet version controlled.              #
+//# Lists all version controlled map files (?type=map) or    #
+//# course files (?type=course) with their versions and      #
+//# checkout status. Requires a logged in user.              #
+//# Administrators also get the files in the kartfiler or    #
+//# banfiler folder that are not yet version controlled.     #
 //############################################################
 
 include_once($_SERVER["DOCUMENT_ROOT"] . "/include/mapfiles.php");
@@ -27,6 +28,7 @@ $result = MapFilesQuery(
   "  $userNameSql AS CHECKED_OUT_BY_NAME " .
   "FROM MAP_FILES m " .
   "LEFT OUTER JOIN users u ON (u.user_id = m.CHECKED_OUT_BY_USER_ID) " .
+  "WHERE m.FILE_TYPE = '" . MapFilesDbType() . "' " .
   "ORDER BY m.NAME");
 while ($row = \db\mysql_fetch_assoc($result))
 {
@@ -54,6 +56,7 @@ $result = MapFilesQuery(
   "SELECT v.MAP_ID, v.VERSION, v.ORIGINAL_FILE_NAME, v.FILE_SIZE, v.SHA256, v.COMMENT, v.CRE_BY_USER_ID, " .
   "  DATE_FORMAT(v.CRE_DATE, '%Y-%m-%d %H:%i') AS CRE_DATE, $userNameSql AS CRE_BY_NAME " .
   "FROM MAP_FILE_VERSIONS v " .
+  "INNER JOIN MAP_FILES m ON (m.MAP_ID = v.MAP_ID AND m.FILE_TYPE = '" . MapFilesDbType() . "') " .
   "LEFT OUTER JOIN users u ON (u.user_id = v.CRE_BY_USER_ID) " .
   "ORDER BY v.MAP_ID, v.VERSION DESC");
 while ($row = \db\mysql_fetch_assoc($result))
@@ -76,8 +79,8 @@ while ($row = \db\mysql_fetch_assoc($result))
 }
 \db\mysql_free_result($result);
 
-// Files in the kartfiler folder that are not version controlled yet, so an
-// administrator can start tracking maps that already exist there.
+// Files in the kartfiler/banfiler folder that are not version controlled yet,
+// so an administrator can start tracking files that already exist there.
 $untrackedFiles = array();
 if ($isAdmin && is_dir(MapFilesDir()))
 {

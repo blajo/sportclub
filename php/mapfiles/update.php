@@ -4,9 +4,10 @@
 //# Created: 2026-12-14                                      #
 //# Author:  JohBla                                          #
 //# -------------------------------------------------------- #
-//# Actions on version controlled map files. JSON body:      #
+//# Actions on version controlled map or course files        #
+//# (?type=map|course). JSON body:                           #
 //#   { action: 'checkout', mapId, comment }                 #
-//#       Logged in users. Locks the map for revision.       #
+//#       Logged in users. Locks the file for revision.      #
 //#   { action: 'undoCheckout', mapId }                      #
 //#       The user who checked out, or an administrator.     #
 //#   { action: 'restore', mapId, version, comment, force }  #
@@ -16,7 +17,8 @@
 //#       Administrators.                                    #
 //#   { action: 'import', fileName, name, description }      #
 //#       Administrators. Starts version control of a file   #
-//#       that already exists in the kartfiler folder.       #
+//#       that already exists in the kartfiler or banfiler   #
+//#       folder.                                            #
 //############################################################
 
 include_once($_SERVER["DOCUMENT_ROOT"] . "/include/mapfiles.php");
@@ -39,8 +41,8 @@ switch ($input->action)
     if (!is_null($map['CHECKED_OUT_BY_USER_ID']))
     {
       MapFilesFail(409, intval($map['CHECKED_OUT_BY_USER_ID']) === intval($user_id)
-        ? 'Du har redan checkat ut kartan.'
-        : 'Kartan är redan utcheckad av någon annan.');
+        ? 'Du har redan checkat ut ' . MapFilesNoun(false) . '.'
+        : MapFilesNoun() . ' är redan utcheckad av någon annan.');
     }
     MapFilesQuery(sprintf(
       "UPDATE MAP_FILES SET CHECKED_OUT_BY_USER_ID = %d, CHECKED_OUT_DATE = '%s', CHECKED_OUT_COMMENT = %s WHERE MAP_ID = %d",
@@ -58,7 +60,7 @@ switch ($input->action)
     }
     if (intval($map['CHECKED_OUT_BY_USER_ID']) !== intval($user_id) && !MapFilesIsAdmin())
     {
-      MapFilesFail(403, 'Endast den som checkat ut kartan, eller en administratör, kan ångra utcheckningen.');
+      MapFilesFail(403, 'Endast den som checkat ut ' . MapFilesNoun(false) . ', eller en administratör, kan ångra utcheckningen.');
     }
     MapFilesQuery(sprintf(
       "UPDATE MAP_FILES SET CHECKED_OUT_BY_USER_ID = NULL, CHECKED_OUT_DATE = NULL, CHECKED_OUT_COMMENT = NULL WHERE MAP_ID = %d",
@@ -77,7 +79,7 @@ switch ($input->action)
     if (!is_null($map['CHECKED_OUT_BY_USER_ID']) && intval($map['CHECKED_OUT_BY_USER_ID']) !== intval($user_id)
       && !(isset($input->force) && MapFilesInputBool($input->force)))
     {
-      MapFilesFail(409, 'Kartan är utcheckad av någon annan.');
+      MapFilesFail(409, MapFilesNoun() . ' är utcheckad av någon annan.');
     }
     $archivePath = MapFilesArchivePath($map['MAP_ID'], $version, $map['FILE_NAME']);
     if (!is_file($archivePath))
@@ -97,7 +99,7 @@ switch ($input->action)
     $name = isset($input->name) ? trim($input->name) : '';
     if ($name === '')
     {
-      MapFilesFail(400, 'Kartan måste ha ett namn.');
+      MapFilesFail(400, MapFilesNoun() . ' måste ha ett namn.');
     }
     MapFilesQuery(sprintf(
       "UPDATE MAP_FILES SET NAME = '%s', DESCRIPTION = %s WHERE MAP_ID = %d",
@@ -116,9 +118,10 @@ switch ($input->action)
     $currentPath = MapFilesCurrentPath($fileName);
     if (!is_file($currentPath))
     {
-      MapFilesFail(404, 'Filen finns inte i kartfiler-mappen.');
+      MapFilesFail(404, 'Filen finns inte i ' . MapFilesFolderName() . '-mappen.');
     }
-    $result = MapFilesQuery(sprintf("SELECT MAP_ID FROM MAP_FILES WHERE FILE_NAME = '%s'", \db\mysql_real_escape_string($fileName)));
+    $result = MapFilesQuery(sprintf("SELECT MAP_ID FROM MAP_FILES WHERE FILE_TYPE = '%s' AND FILE_NAME = '%s'",
+      MapFilesDbType(), \db\mysql_real_escape_string($fileName)));
     $exists = \db\mysql_num_rows($result) > 0;
     \db\mysql_free_result($result);
     if ($exists)
@@ -127,8 +130,9 @@ switch ($input->action)
     }
     $name = (isset($input->name) && trim($input->name) !== '') ? trim($input->name) : pathinfo($fileName, PATHINFO_FILENAME);
     MapFilesQuery(sprintf(
-      "INSERT INTO MAP_FILES (NAME, DESCRIPTION, FILE_NAME, CURRENT_VERSION, CRE_BY_USER_ID, CRE_DATE) " .
-      "VALUES ('%s', %s, '%s', 0, %d, '%s')",
+      "INSERT INTO MAP_FILES (FILE_TYPE, NAME, DESCRIPTION, FILE_NAME, CURRENT_VERSION, CRE_BY_USER_ID, CRE_DATE) " .
+      "VALUES ('%s', '%s', %s, '%s', 0, %d, '%s')",
+      MapFilesDbType(),
       \db\mysql_real_escape_string(mb_substr($name, 0, 255)),
       MapFilesSqlStringOrNull(isset($input->description) ? $input->description : null, 65000),
       \db\mysql_real_escape_string($fileName),

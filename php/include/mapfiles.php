@@ -4,13 +4,17 @@
 //# Created: 2026-12-14                                      #
 //# Author:  JohBla                                          #
 //# -------------------------------------------------------- #
-//# Shared helpers for the version control of map files.     #
+//# Shared helpers for the version control of map files and #
+//# course files. The endpoints take ?type=map (default) or  #
+//# ?type=course; the type picks the folder, the allowed     #
+//# file types and the FILE_TYPE rows in MAP_FILES.          #
 //#                                                          #
-//# The current version of every map is stored as           #
-//#   maptiles/orienteering/kartfiler/<FILE_NAME>            #
-//# which is the folder the Kartfickan app reads from.       #
-//# Every version (the current one included) is archived as #
-//#   maptiles/orienteering/kartfiler/.versions/<MAP_ID>/    #
+//# The current version of every file is stored as           #
+//#   maptiles/orienteering/<folder>/<FILE_NAME>             #
+//# (folder kartfiler or banfiler), which is where the       #
+//# Kartfickan app reads from. Every version (the current    #
+//# one included) is archived as                             #
+//#   maptiles/orienteering/<folder>/.versions/<MAP_ID>/     #
 //#     v<VERSION>.<ext>                                     #
 //# The .versions folder is closed for direct web access,    #
 //# old versions are only served through download.php.       #
@@ -21,20 +25,75 @@ include_once($_SERVER["DOCUMENT_ROOT"] . "/include/users.php");
 
 const MAPFILES_VERSIONS_FOLDER = '.versions';
 
-// Only map related file types are accepted. Never anything the web server
-// could execute or render as a page (php, html, svg, htaccess, ...).
-const MAPFILES_ALLOWED_EXTENSIONS = array(
-  'ocd', 'omap', 'xmap', 'ocad',
-  'pdf',
-  'zip', '7z',
-  'png', 'jpg', 'jpeg', 'gif', 'tif', 'tiff', 'tfw', 'jgw', 'pgw', 'wld',
-  'kmz', 'kml', 'gpx', 'mbtiles', 'geojson',
-  'ocdbak', 'crt'
+// The file types under version control. Only map or course related file
+// types are accepted, never anything the web server could execute or render
+// as a page (php, html, svg, htaccess, ...).
+//   db         FILE_TYPE in MAP_FILES
+//   folder     Folder in maptiles/orienteering that Kartfickan reads from
+//   noun       Used in error messages, "Kartan finns inte."
+const MAPFILES_TYPES = array(
+  'map' => array(
+    'db' => 'MAP',
+    'folder' => 'kartfiler',
+    'noun' => 'kartan',
+    'extensions' => array(
+      'ocd', 'omap', 'xmap', 'ocad',
+      'pdf',
+      'zip', '7z',
+      'png', 'jpg', 'jpeg', 'gif', 'tif', 'tiff', 'tfw', 'jgw', 'pgw', 'wld',
+      'kmz', 'kml', 'gpx', 'mbtiles', 'geojson',
+      'ocdbak', 'crt'
+    )
+  ),
+  'course' => array(
+    'db' => 'COURSE',
+    'folder' => 'banfiler',
+    'noun' => 'banfilen',
+    'extensions' => array(
+      'ocd', 'ocdbak', 'ppen', 'xml',
+      'pdf',
+      'zip', '7z',
+      'gpx', 'kml', 'kmz'
+    )
+  )
 );
+
+function MapFilesTypeConfig()
+{
+  $type = isset($_GET['type']) ? (string)$_GET['type'] : 'map';
+  if (!array_key_exists($type, MAPFILES_TYPES))
+  {
+    MapFilesFail(400, 'Okänd filtyp "' . $type . '".');
+  }
+  return MAPFILES_TYPES[$type];
+}
+
+// FILE_TYPE of the current request, safe to put in SQL as it is.
+function MapFilesDbType()
+{
+  return MapFilesTypeConfig()['db'];
+}
+
+function MapFilesFolderName()
+{
+  return MapFilesTypeConfig()['folder'];
+}
+
+// "Kartan" / "kartan", "Banfilen" / "banfilen"
+function MapFilesNoun($capitalized = true)
+{
+  $noun = MapFilesTypeConfig()['noun'];
+  return $capitalized ? mb_strtoupper(mb_substr($noun, 0, 1)) . mb_substr($noun, 1) : $noun;
+}
+
+function MapFilesAllowedExtensions()
+{
+  return MapFilesTypeConfig()['extensions'];
+}
 
 function MapFilesDir()
 {
-  return rtrim($_SERVER["DOCUMENT_ROOT"], '/\\') . '/maptiles/orienteering/kartfiler';
+  return rtrim($_SERVER["DOCUMENT_ROOT"], '/\\') . '/maptiles/orienteering/' . MapFilesFolderName();
 }
 
 function MapFilesVersionsDir($mapId)
@@ -57,7 +116,7 @@ function MapFilesEnsureDirs($mapId = null)
   $versionsRoot = MapFilesDir() . '/' . MAPFILES_VERSIONS_FOLDER;
   if (!is_dir($versionsRoot) && !mkdir($versionsRoot, 0755, true))
   {
-    MapFilesFail(500, 'Kunde inte skapa mappen för kartversioner.');
+    MapFilesFail(500, 'Kunde inte skapa mappen för versioner.');
   }
   $htaccess = $versionsRoot . '/.htaccess';
   if (!file_exists($htaccess))
@@ -71,7 +130,7 @@ function MapFilesEnsureDirs($mapId = null)
     $dir = MapFilesVersionsDir($mapId);
     if (!is_dir($dir) && !mkdir($dir, 0755, true))
     {
-      MapFilesFail(500, 'Kunde inte skapa versionsmappen för kartan.');
+      MapFilesFail(500, 'Kunde inte skapa versionsmappen för ' . MapFilesNoun(false) . '.');
     }
   }
 }
@@ -93,7 +152,7 @@ function MapFilesSanitizeFileName($fileName)
   {
     return null;
   }
-  if (!in_array(MapFilesExtension($fileName), MAPFILES_ALLOWED_EXTENSIONS, true))
+  if (!in_array(MapFilesExtension($fileName), MapFilesAllowedExtensions(), true))
   {
     return null;
   }
@@ -139,7 +198,7 @@ function MapFilesRequireAdmin()
 {
   if (!MapFilesIsAdmin())
   {
-    MapFilesFail(403, 'Endast administratörer får ladda upp och ändra kartfiler.');
+    MapFilesFail(403, 'Endast administratörer får ladda upp och ändra filerna i ' . MapFilesFolderName() . '.');
   }
 }
 
@@ -158,18 +217,18 @@ function MapFilesQuery($sql)
   return $result;
 }
 
-// Loads one map row, locked for update within the current transaction.
+// Loads one row of the current type, locked for update within the current transaction.
 function MapFilesGetMap($mapId, $forUpdate = false)
 {
   $result = MapFilesQuery(sprintf(
     "SELECT MAP_ID, NAME, DESCRIPTION, FILE_NAME, CURRENT_VERSION, CHECKED_OUT_BY_USER_ID " .
-    "FROM MAP_FILES WHERE MAP_ID = %d" . ($forUpdate ? " FOR UPDATE" : ""),
-    intval($mapId)));
+    "FROM MAP_FILES WHERE MAP_ID = %d AND FILE_TYPE = '%s'" . ($forUpdate ? " FOR UPDATE" : ""),
+    intval($mapId), MapFilesDbType()));
   $row = \db\mysql_fetch_assoc($result);
   \db\mysql_free_result($result);
   if (!$row)
   {
-    MapFilesFail(404, 'Kartan finns inte.');
+    MapFilesFail(404, MapFilesNoun() . ' finns inte.');
   }
   return $row;
 }
@@ -185,7 +244,7 @@ function MapFilesGetVersion($mapId, $version)
 }
 
 // Stores $sourceFile as a new version of $map: archives it, inserts the version
-// row, makes it the current file in the kartfiler folder and releases any
+// row, makes it the current file in the kartfiler/banfiler folder and releases any
 // checkout. $map must have been loaded with MapFilesGetMap(..., true).
 // When $moveSource is true the source file is moved (an uploaded file),
 // otherwise it is copied.
@@ -235,14 +294,14 @@ function MapFilesAddVersion($map, $sourceFile, $originalFileName, $comment, $mov
     "WHERE MAP_ID = %d",
     $version, $mapId));
 
-  // Publish to the kartfiler folder: copy next to the target and rename, so
+  // Publish to the kartfiler/banfiler folder: copy next to the target and rename, so
   // Kartfickan never reads a half written file.
   $tmpPath = MapFilesVersionsDir($mapId) . '/.publish-' . bin2hex(random_bytes(6));
   if (!copy($archivePath, $tmpPath) || !rename($tmpPath, MapFilesCurrentPath($fileName)))
   {
     @unlink($tmpPath);
     @unlink($archivePath);
-    MapFilesFail(500, 'Kunde inte publicera filen i kartfiler-mappen.');
+    MapFilesFail(500, 'Kunde inte publicera filen i ' . MapFilesFolderName() . '-mappen.');
   }
 
   return $version;
