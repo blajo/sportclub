@@ -31,15 +31,17 @@ const MAPFILES_VERSIONS_FOLDER = '.versions';
 //   db         FILE_TYPE in MAP_FILES
 //   folder     Folder in maptiles/orienteering that Kartfickan reads from
 //   noun       Used in error messages, "Kartan finns inte."
-//   editors    Groups (description or name in the groups table) that may upload
-//              and change files of the type, besides the administrators.
-//              Only administrators may stop version control (delete.php).
+//   editors    group_id in the groups table of the groups that may upload,
+//              change and stop version control of files of the type. Being an
+//              administrator does not count unless group 1 (ADMIN) is listed.
+//   editorsText  Who the editors are, in "Endast ... får ..." error messages.
 const MAPFILES_TYPES = array(
   'map' => array(
     'db' => 'MAP',
     'folder' => 'kartfiler',
     'noun' => 'kartan',
-    'editors' => array(),
+    'editors' => array(9), // MAP, Kartritare
+    'editorsText' => 'kartritare',
     'extensions' => array(
       'ocd', 'omap', 'xmap', 'ocad',
       'pdf',
@@ -53,7 +55,8 @@ const MAPFILES_TYPES = array(
     'db' => 'COURSE',
     'folder' => 'banfiler',
     'noun' => 'banfilen',
-    'editors' => array('Arrangemangsansvarig'),
+    'editors' => array(1, 11), // ADMIN, ARRANGEMANG (Arrangemangsansvarig)
+    'editorsText' => 'administratörer och arrangemangsansvariga',
     'extensions' => array(
       'ocd', 'ocdbak', 'ppen', 'xml',
       'pdf',
@@ -199,48 +202,30 @@ function MapFilesIsAdmin()
   return ValidGroup($cADMIN_GROUP_ID);
 }
 
-function MapFilesRequireAdmin()
-{
-  if (!MapFilesIsAdmin())
-  {
-    MapFilesFail(403, 'Endast administratörer får göra det här.');
-  }
-}
-
-// Administrators, and members of the type's editor groups, may upload and
-// change files of the current type.
+// Members of the type's editor groups may upload, change and stop version
+// control of files of the current type.
 function MapFilesCanEdit()
 {
   global $user_id;
-  if (MapFilesIsAdmin())
-  {
-    return true;
-  }
-  $editors = MapFilesTypeConfig()['editors'];
-  if (count($editors) === 0)
+  if (!isset($user_id) || intval($user_id) <= 0)
   {
     return false;
   }
-  $names = implode(', ', array_map(function ($name)
+  foreach (MapFilesTypeConfig()['editors'] as $groupId)
   {
-    return "'" . \db\mysql_real_escape_string(mb_strtoupper($name)) . "'";
-  }, $editors));
-  $result = MapFilesQuery(sprintf(
-    "SELECT COUNT(*) AS NUMBER_OF FROM user_groups ug " .
-    "INNER JOIN `groups` g ON (g.group_id = ug.group_id) " .
-    "WHERE ug.user_id = %d AND (UPPER(g.description) IN (%s) OR UPPER(g.`name`) IN (%s))",
-    intval($user_id), $names, $names));
-  $row = \db\mysql_fetch_assoc($result);
-  \db\mysql_free_result($result);
-  return $row && intval($row['NUMBER_OF']) > 0;
+    if (ValidGroup(intval($groupId)))
+    {
+      return true;
+    }
+  }
+  return false;
 }
 
 function MapFilesRequireEditor()
 {
   if (!MapFilesCanEdit())
   {
-    $editors = MapFilesTypeConfig()['editors'];
-    MapFilesFail(403, 'Endast administratörer' . (count($editors) > 0 ? ' och ' . mb_strtolower(implode(', ', $editors)) . 'a' : '') .
+    MapFilesFail(403, 'Endast ' . MapFilesTypeConfig()['editorsText'] .
       ' får ladda upp och ändra filerna i ' . MapFilesFolderName() . '.');
   }
 }

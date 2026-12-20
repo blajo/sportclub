@@ -5,7 +5,7 @@
 //# Author:  JohBla                                          #
 //# -------------------------------------------------------- #
 //# Stops version control of a map or course file           #
-//# (?type=map|course). Administrators only.                 #
+//# (?type=map|course). Editors of the type only.           #
 //# JSON body: { mapId }                                     #
 //# The version history (database rows and archived files)   #
 //# is removed. The current file is left in the kartfiler or #
@@ -24,7 +24,7 @@ if (!is_object($input) || !isset($input->mapId))
 }
 
 OpenDatabase();
-MapFilesRequireAdmin();
+MapFilesRequireEditor();
 
 $map = MapFilesGetMap($input->mapId, true);
 $mapId = intval($map['MAP_ID']);

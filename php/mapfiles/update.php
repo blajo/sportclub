@@ -19,8 +19,8 @@
 //#       Editors. Starts version control of a file          #
 //#       that already exists in the kartfiler or banfiler   #
 //#       folder.                                            #
-//# Editors are the administrators, and for course files    #
-//# also Arrangemangsansvarig (MAPFILES_TYPES in            #
+//# Editors are Kartritare for map files, administrators   #
+//# and Arrangemangsansvarig for course files (MAPFILES_TYPES in #
 //# include/mapfiles.php).                                   #
 //############################################################
 

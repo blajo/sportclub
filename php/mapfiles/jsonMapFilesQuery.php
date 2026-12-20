@@ -7,8 +7,8 @@
 //# Lists all version controlled map files (?type=map) or    #
 //# course files (?type=course) with their versions and      #
 //# checkout status. Requires a logged in user.              #
-//# Editors (administrators, and for course files also      #
-//# Arrangemangsansvarig) also get the files in the          #
+//# Editors (Kartritare for map files, administrators and   #
+//# Arrangemangsansvarig for course files) also get files in #
 //# kartfiler or banfiler folder that are not yet version    #
 //# controlled.                                              #
 //############################################################
@@ -83,7 +83,7 @@ while ($row = \db\mysql_fetch_assoc($result))
 \db\mysql_free_result($result);
 
 // Files in the kartfiler/banfiler folder that are not version controlled yet,
-// so an administrator can start tracking files that already exist there.
+// so an editor can start tracking files that already exist there.
 $untrackedFiles = array();
 if ($canEdit && is_dir(MapFilesDir()))
 {

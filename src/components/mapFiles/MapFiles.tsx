@@ -71,8 +71,7 @@ const MapFiles = observer(({ kind = 'map' }: IMapFilesProps) => {
   const loggedIn = sessionModel.loggedIn;
   const authorizationHeader = sessionModel.authorizationHeader;
 
-  const isAdmin = data?.isAdmin ?? false;
-  const canEdit = data?.canEdit ?? isAdmin;
+  const canEdit = data?.canEdit ?? false;
   const currentUserId = data?.userId ?? 0;
 
   const showError = useCallback(
@@ -327,7 +326,7 @@ const MapFiles = observer(({ kind = 'map' }: IMapFilesProps) => {
                 </Button>
               </>
             ) : null}
-            {isAdmin ? (
+            {canEdit ? (
               <Popconfirm
                 title={t(`${ns}.ConfirmDelete` as const)}
                 okText={t('common.Yes')}
@@ -348,7 +347,7 @@ const MapFiles = observer(({ kind = 'map' }: IMapFilesProps) => {
         )
       }
     ],
-    [busy, canEdit, currentUserId, download, isAdmin, onDelete, runAction, ns, t]
+    [busy, canEdit, currentUserId, download, onDelete, runAction, ns, t]
   );
 
   const versionColumns = useCallback(

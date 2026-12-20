@@ -5,8 +5,9 @@
 //# Author:  JohBla                                          #
 //# -------------------------------------------------------- #
 //# Uploads a new map or course file (?type=map|course), or  #
-//# a new version of an existing one. Administrators, and   #
-//# for course files also Arrangemangsansvarig.              #
+//# a new version of an existing one. Kartritare for map    #
+//# files, administrators and Arrangemangsansvarig for       #
+//# course files.                                            #
 //# multipart/form-data:                                     #
 //#   file        The map or course file                     #
 //#   mapId       -1 = new file, > 0 = new version           #
