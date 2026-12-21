@@ -1,5 +1,5 @@
 import { Col, Form, Input, InputNumber, Modal, Row, Select } from 'antd';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { styled } from 'styled-components';
 import { IMobxClubModel } from '../../models/mobxClubModel';
@@ -17,12 +17,13 @@ import {
   failedReasons,
   raceLightConditionOptions
 } from '../../utils/resultConstants';
+import { GetLiveloxLeg, ILiveloxClass } from '../../utils/liveloxHelper';
 import { GetClassClassificationId, GetClassLevel, GetClassShortName } from '../../utils/resultHelper';
 import FormItem from '../formItems/FormItem';
 import { FormSelect } from '../formItems/FormSelect';
 import InputTime, { stringToMilliSeconds } from '../formItems/InputTime';
 import { StyledIcon } from '../styled/styled';
-import { AddMapCompetitorConfirmModal } from './AddMapCompetitorConfirmModal';
+import { AddMapCompetitorConfirmModal, CompetitorInputAborted } from './AddMapCompetitorConfirmModal';
 
 interface IColorOptionContentProps {
   background: string;
@@ -56,6 +57,8 @@ interface IEditResultRelayProps {
   results: IRaceTeamResult[];
   competitorsOptions: INumberOption[];
   autoUpdateResultWithSameClass: boolean;
+  /** The course lengths of every leg in Livelox, by class name */
+  liveloxClasses?: Map<string, ILiveloxClass>;
   onChange: (changes: Partial<IExtendedRaceTeamResult>) => void;
   onChangeAll: (changes: Partial<IExtendedRaceTeamResult>) => void;
   onValidate: (valid: boolean) => void;
@@ -70,6 +73,7 @@ const EditResultRelay = ({
   results,
   competitorsOptions,
   autoUpdateResultWithSameClass,
+  liveloxClasses,
   onChange,
   onChangeAll,
   onValidate
@@ -101,8 +105,71 @@ const EditResultRelay = ({
     }, 0);
   }, [form, onValidate]);
 
+  /** A new course length, also for the winner of the leg, which the ranking is based on */
+  const changeLength = (value: number | null) => {
+    onChange({ lengthInMeter: value });
+    if (autoUpdateResultWithSameClass) {
+      onChangeAll({ lengthInMeter: value });
+    }
+    const raceWinnerResult = raceWizardModel.raceWinnerResults.find(
+      wr => wr.className === `${result.className} - ${result.stage}`
+    );
+    if (raceWinnerResult && value) raceWinnerResult.setLengthInMeter(value);
+    if (
+      !raceWinnerResult &&
+      result.className &&
+      result.stage &&
+      value &&
+      result.winnerTime?.length === timeFormat.length
+    )
+      raceWizardModel.addRaceWinnerResult({
+        id: raceWizardModel.raceWinnerResults.length,
+        personName: '',
+        className: `${result.className} - ${result.stage}`,
+        difficulty: result.difficulty,
+        lengthInMeter: value,
+        winnerTime: result.winnerTime
+      });
+  };
+
+  // The leg Livelox was last asked about, the leg the result had to begin with is not asked about
+  const liveloxAskedStage = useRef<number | null>(result.stage);
+  /**
+   * The leg is changed, e.g. from 8 (the leg in Eventor) to 23 (the real leg of 25manna). Livelox has the length of
+   * every leg, the user is asked whether to use it. Asked when the field is left, not while typing "23".
+   */
+  const askLiveloxLength = () => {
+    const stage: number | null = form.getFieldValue('stage');
+    if (!stage || stage === liveloxAskedStage.current) return;
+    liveloxAskedStage.current = stage;
+    const className: string | undefined = form.getFieldValue('className');
+    const leg = GetLiveloxLeg(className ? liveloxClasses?.get(className) : undefined, stage, 'name');
+    const current: number | null | undefined = form.getFieldValue('lengthInMeter');
+    const length = leg?.lengthInMeter;
+    if (!leg || !length || length === current) return;
+    modal.confirm({
+      title: t('results.LiveloxUseLengthTitle'),
+      content: t('results.LiveloxUseLength', {
+        count: leg.nofCourses,
+        length: length.toLocaleString('sv-SE'),
+        leg: leg.name,
+        className,
+        current: current ? `${current.toLocaleString('sv-SE')} m` : '–'
+      }),
+      okText: t('common.Yes'),
+      cancelText: t('common.No'),
+      onOk: () => {
+        changeLength(length);
+        form.setFieldsValue({ lengthInMeter: length });
+        form.validateFields(['lengthInMeter']);
+      }
+    });
+  };
+
+  // On a phone the fields wrap, one per row
   return raceClubs ? (
     <Form
+      className="responsive-form-fields"
       form={form}
       id={formId}
       layout="vertical"
@@ -110,7 +177,7 @@ const EditResultRelay = ({
       onValuesChange={() => hasErrors(form).then(notValid => onValidate(!notValid))}
     >
       <Row gutter={8}>
-        <Col span={12}>
+        <Col xs={20} md={12}>
           <FormItem
             name="competitorId"
             label={t('results.Competitor')}
@@ -135,7 +202,7 @@ const EditResultRelay = ({
             />
           </FormItem>
         </Col>
-        <Col span={1} style={{ paddingTop: 28 }}>
+        <Col xs={4} md={1} style={{ paddingTop: 28 }}>
           <StyledIcon
             type="edit"
             onClick={() => {
@@ -170,12 +237,13 @@ const EditResultRelay = ({
                     form.validateFields(['competitorId']);
                   })
                   .catch(error => {
-                    console.error(error);
+                    // Closed with the cross, nothing to change
+                    if (!(error instanceof CompetitorInputAborted)) console.error(error);
                   });
             }}
           />
         </Col>
-        <Col span={11}>
+        <Col xs={24} md={11}>
           <FormItem
             name="teamName"
             label={t('results.TeamName')}
@@ -195,7 +263,7 @@ const EditResultRelay = ({
         </Col>
       </Row>
       <Row gutter={8}>
-        <Col span={4}>
+        <Col xs={24} sm={12} md={4}>
           <FormItem
             name="className"
             label={t('results.Class')}
@@ -281,7 +349,7 @@ const EditResultRelay = ({
             />
           </FormItem>
         </Col>
-        <Col span={4}>
+        <Col xs={24} sm={12} md={4}>
           <FormItem
             name="stage"
             label={t('results.Stage')}
@@ -297,6 +365,8 @@ const EditResultRelay = ({
               max={1000}
               step={1}
               style={{ width: '100%' }}
+              onBlur={askLiveloxLength}
+              onPressEnter={askLiveloxLength}
               onChange={(value: number | null) => {
                 const changes: Partial<IExtendedRaceTeamResult> = {
                   stage: value as number
@@ -335,7 +405,7 @@ const EditResultRelay = ({
             />
           </FormItem>
         </Col>
-        <Col span={6}>
+        <Col xs={24} sm={12} md={6}>
           <FormItem
             name="classClassificationId"
             label={t('results.ClassClassification')}
@@ -368,7 +438,7 @@ const EditResultRelay = ({
             />
           </FormItem>
         </Col>
-        <Col span={4}>
+        <Col xs={24} sm={12} md={4}>
           <FormItem
             name="difficulty"
             label={t('results.Difficulty')}
@@ -430,7 +500,7 @@ const EditResultRelay = ({
                 )
                   raceWizardModel.addRaceWinnerResult({
                     id: raceWizardModel.raceWinnerResults.length,
-                    personName: 'Unknown',
+                    personName: '',
                     className: `${result.className} - ${result.stage}`,
                     difficulty: code,
                     lengthInMeter: result.lengthInMeter,
@@ -443,7 +513,7 @@ const EditResultRelay = ({
             />
           </FormItem>
         </Col>
-        <Col span={6}>
+        <Col xs={24} sm={12} md={6}>
           <FormItem
             name="lengthInMeter"
             label={t('results.LengthInMeter')}
@@ -454,42 +524,12 @@ const EditResultRelay = ({
               }
             ]}
           >
-            <InputNumber
-              min={10}
-              max={100000}
-              step={100}
-              style={{ width: '100%' }}
-              onChange={(value: number | null) => {
-                onChange({ lengthInMeter: value });
-                if (autoUpdateResultWithSameClass) {
-                  onChangeAll({ lengthInMeter: value });
-                }
-                const raceWinnerResult = raceWizardModel.raceWinnerResults.find(
-                  wr => wr.className === `${result.className} - ${result.stage}`
-                );
-                if (raceWinnerResult && value) raceWinnerResult.setLengthInMeter(value);
-                if (
-                  !raceWinnerResult &&
-                  result.className &&
-                  result.stage &&
-                  value &&
-                  result.winnerTime?.length === timeFormat.length
-                )
-                  raceWizardModel.addRaceWinnerResult({
-                    id: raceWizardModel.raceWinnerResults.length,
-                    personName: 'Unknown',
-                    className: `${result.className} - ${result.stage}`,
-                    difficulty: result.difficulty,
-                    lengthInMeter: value,
-                    winnerTime: result.winnerTime
-                  });
-              }}
-            />
+            <InputNumber min={10} max={100000} step={100} style={{ width: '100%' }} onChange={changeLength} />
           </FormItem>
         </Col>
       </Row>
       <Row gutter={8}>
-        <Col span={6}>
+        <Col xs={24} sm={12} md={6}>
           <FormItem name="failedReason" label={t('results.FailedReason')}>
             <FormSelect
               allowClear={true}
@@ -509,7 +549,7 @@ const EditResultRelay = ({
             />
           </FormItem>
         </Col>
-        <Col span={6}>
+        <Col xs={24} sm={12} md={6}>
           <FormItem
             name="competitorTime"
             label={t('results.Time')}
@@ -531,7 +571,7 @@ const EditResultRelay = ({
             />
           </FormItem>
         </Col>
-        <Col span={6}>
+        <Col xs={24} sm={12} md={6}>
           <FormItem
             name="winnerTime"
             label={t('results.WinnerTime')}
@@ -572,7 +612,7 @@ const EditResultRelay = ({
                 )
                   raceWizardModel.addRaceWinnerResult({
                     id: raceWizardModel.raceWinnerResults.length,
-                    personName: 'Unknown',
+                    personName: '',
                     className: `${result.className} - ${result.stage}`,
                     difficulty: result.difficulty,
                     lengthInMeter: result.lengthInMeter,
@@ -586,7 +626,7 @@ const EditResultRelay = ({
             />
           </FormItem>
         </Col>
-        <Col span={6}>
+        <Col xs={24} sm={12} md={6}>
           <FormItem
             name="secondTime"
             label={t('results.SecondTime')}
@@ -618,7 +658,7 @@ const EditResultRelay = ({
         </Col>
       </Row>
       <Row gutter={8}>
-        <Col span={6}>
+        <Col xs={24} sm={12} md={6}>
           <FormItem
             name="position"
             label={t('results.Position')}
@@ -641,7 +681,7 @@ const EditResultRelay = ({
             />
           </FormItem>
         </Col>
-        <Col span={6}>
+        <Col xs={24} sm={12} md={6}>
           <FormItem
             name="nofStartsInClass"
             label={t('results.NofStartsInClass')}
@@ -675,7 +715,7 @@ const EditResultRelay = ({
             />
           </FormItem>
         </Col>
-        <Col span={6}>
+        <Col xs={24} sm={12} md={6}>
           <FormItem
             name="totalStages"
             label={t('results.TotalStages')}
@@ -709,7 +749,7 @@ const EditResultRelay = ({
             />
           </FormItem>
         </Col>
-        <Col span={6}>
+        <Col xs={24} sm={12} md={6}>
           <FormItem name="missingTime" label={t('results.MissingTime')}>
             <InputTime
               format={timeFormat}
@@ -723,7 +763,7 @@ const EditResultRelay = ({
         </Col>
       </Row>
       <Row gutter={8}>
-        <Col span={6}>
+        <Col xs={24} sm={12} md={6}>
           <FormItem name="deltaPositions" label={t('results.DeltaPositions')}>
             <InputNumber
               min={-1000}
@@ -734,7 +774,7 @@ const EditResultRelay = ({
             />
           </FormItem>
         </Col>
-        <Col span={6}>
+        <Col xs={24} sm={12} md={6}>
           <FormItem name="deltaTimeBehind" label={t('results.DeltaTimeBehind')}>
             <InputTime
               format={timeFormat}
@@ -745,7 +785,7 @@ const EditResultRelay = ({
             />
           </FormItem>
         </Col>
-        <Col span={6}>
+        <Col xs={24} sm={12} md={6}>
           <FormItem name="totalStagePosition" label={t('results.TotalStagePosition')}>
             <InputNumber
               min={-1000}
@@ -756,7 +796,7 @@ const EditResultRelay = ({
             />
           </FormItem>
         </Col>
-        <Col span={6}>
+        <Col xs={24} sm={12} md={6}>
           <FormItem name="totalStageTimeBehind" label={t('results.TotalStageTimeBehind')}>
             <InputTime
               format={timeFormat}
@@ -769,7 +809,7 @@ const EditResultRelay = ({
         </Col>
       </Row>
       <Row gutter={8}>
-        <Col span={6}>
+        <Col xs={24} sm={12} md={6}>
           <FormItem name="teamFailedReason" label={t('results.TeamFailedReason')}>
             <FormSelect
               allowClear={true}
@@ -782,7 +822,7 @@ const EditResultRelay = ({
             />
           </FormItem>
         </Col>
-        <Col span={6}>
+        <Col xs={24} sm={12} md={6}>
           <FormItem
             name="totalPosition"
             label={t('results.TotalPosition')}
@@ -805,7 +845,7 @@ const EditResultRelay = ({
             />
           </FormItem>
         </Col>
-        <Col span={6}>
+        <Col xs={24} sm={12} md={6}>
           <FormItem
             name="totalNofStartsInClass"
             label={t('results.TotalNofStartsInClass')}
@@ -839,7 +879,7 @@ const EditResultRelay = ({
             />
           </FormItem>
         </Col>
-        <Col span={6}>
+        <Col xs={24} sm={12} md={6}>
           <FormItem
             name="totalTimeBehind"
             label={t('results.TotalTimeBehind')}
@@ -861,12 +901,12 @@ const EditResultRelay = ({
         </Col>
       </Row>
       <Row gutter={8}>
-        <Col span={4}>
+        <Col xs={24} sm={12} md={4}>
           <FormItem name="raceLightCondition" label={t('results.RaceLightCondition')}>
             <FormSelect disabled={true} options={raceLightConditionOptions(t)} />
           </FormItem>
         </Col>
-        <Col span={6}>
+        <Col xs={24} sm={12} md={6}>
           <FormItem name="deviantRaceLightCondition" label={t('results.DeviantRaceLightCondition')}>
             <FormSelect
               allowClear={true}
@@ -875,15 +915,14 @@ const EditResultRelay = ({
             />
           </FormItem>
         </Col>
-        <Col span={6}>
+        <Col xs={24} sm={12} md={6}>
           <FormItem name="eventClassificationId" label={t('results.EventClassification')}>
             <FormSelect disabled={true} options={raceClubs.eventClassificationOptions} />
           </FormItem>
         </Col>
-        <Col span={8}>
+        <Col xs={24} sm={12} md={8}>
           <FormItem name="deviantEventClassificationId" label={t('results.DeviantEventClassification')}>
             <FormSelect
-              popupMatchSelectWidth={false}
               allowClear={true}
               options={raceClubs.eventClassificationOptions.map(option => ({
                 ...option,
@@ -909,7 +948,7 @@ const EditResultRelay = ({
         </Col>
       </Row>
       <Row gutter={8}>
-        <Col span={6}>
+        <Col xs={24} sm={12} md={6}>
           <FormItem
             name="serviceFeeToClub"
             label={t('results.ServiceFeeToClub')}
@@ -931,7 +970,7 @@ const EditResultRelay = ({
             />
           </FormItem>
         </Col>
-        <Col span={18}>
+        <Col xs={24} sm={24} md={18}>
           <FormItem name="serviceFeeDescription" label={t('results.ServiceFeeDescription')}>
             <Input
               style={{ width: '100%' }}

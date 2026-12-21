@@ -1,4 +1,4 @@
-import { action, computed, makeObservable, observable } from 'mobx';
+import { actionBound, computed, makeObservable, observable } from 'mobx';
 import { IRaceClubs, IRaceClubsProps, RaceClubs } from './resultModel';
 import { PickRequired } from './typescriptPartial';
 
@@ -14,7 +14,8 @@ type ModuleNameTypes =
   | 'Photo'
   | 'HTMLEditor'
   | 'Files'
-  | 'MapFiles';
+  | 'MapFiles'
+  | 'Cup';
 
 interface ILeagueProps {
   rankingLeagueAgeLimit: number;
@@ -69,14 +70,50 @@ export interface IClubInfoProps {
   city: string;
 }
 
+/**
+ * The account the invoices are paid to. Not in the club config (it is sent to every browser): php/include/paymentAccount.php
+ * on the server, loaded when somebody logs in (settings/jsonSettingsQuery.php, iKey PAYMENT_ACCOUNT). A value set in the
+ * club config is used when the server has none.
+ */
+export type PaymentAccountKeys = 'account' | 'accountType' | 'iban' | 'bic' | 'bankName' | 'swishNumber';
+export const paymentAccountKeys: PaymentAccountKeys[] = [
+  'account',
+  'accountType',
+  'iban',
+  'bic',
+  'bankName',
+  'swishNumber'
+];
+
 export interface IInvoiceProps {
   breakMonthDay: string;
   daysToDueDate: number;
   account?: string;
-  accountType?: 'Bankgiro' | 'Postgiro' | 'IBAN';
+  accountType?: 'Bankgiro' | 'PlusGirot';
+  /** For payments from abroad, shown on the invoices when set: the IBAN of the account, e.g. "SE35 5000 0000 0549 1000 0003" */
+  iban?: string;
+  /** For payments from abroad, shown on the invoices when set: the BIC/SWIFT code of the bank, e.g. "SWEDSESS" */
+  bic?: string;
+  /** The name of the bank, shown with the IBAN and BIC/SWIFT, e.g. "Swedbank" */
+  bankName?: string;
   swishNumber?: string;
   message?: string;
   taxPercentage?: number;
+  /**
+   * e.g. https://yourclub.com/invoices/invoices.php, invoices on the web page that are paid with Swish
+   * (see README "Invoices and Swish"). Without it, there are no invoices on the web page.
+   */
+  url?: string;
+  /** The invoice fee added to every invoice, default 3 kr */
+  invoiceFee?: number;
+}
+
+/** Settings for the whole club saved in the database (see README "Menu order"), e.g. the order of the menu */
+export interface ISettingsProps {
+  /** e.g. https://yourclub.com/settings/jsonSettingsQuery.php */
+  queryUrl: string;
+  /** e.g. https://yourclub.com/settings/save.php, only for an administrator */
+  saveUrl: string;
 }
 
 interface IPaletteProps {
@@ -103,6 +140,34 @@ export interface IThemeProps {
 interface ILinkProps {
   name: string;
   url: string;
+}
+
+/**
+ * Login with Google and/or Facebook (see README). Without an account linked to a user
+ * (by an administrator) you are a guest, that only can react and comment.
+ */
+export interface ISocialLoginProps {
+  /** e.g. https://yourclub.com/oauth/google.php */
+  googleUrl?: string;
+  /**
+   * The Client ID from Google (not secret), turns on the automatic Google login. The first time Google asks which
+   * account to use, then the same account logs in automatically until the user logs out.
+   */
+  googleClientId?: string;
+  /** e.g. https://yourclub.com/oauth/facebook.php */
+  facebookUrl?: string;
+  /** e.g. https://yourclub.com/oauth/apple.php, Sign in with Apple */
+  appleUrl?: string;
+  /** e.g. https://yourclub.com/users/accounts.php, access requests and linking of the accounts */
+  accountsUrl: string;
+}
+
+/** Reactions (like, dislike, heart) and comments on news, calendar, Eventor races and cups */
+export interface ISocialProps {
+  /** e.g. https://yourclub.com/social/jsonSocialQuery.php */
+  queryUrl: string;
+  /** e.g. https://yourclub.com/social/save.php */
+  updateUrl: string;
 }
 
 interface IModuleProps {
@@ -205,7 +270,9 @@ class Eventor implements IEventorProps {
   classesUrl = 'https://eventor.orientering.se/api/eventclasses';
   iofResultUrl = 'https://eventor.orientering.se/api/results/event/iofxml';
   resultUrl = 'https://eventor.orientering.se/api/results/organisation';
-  lengthUrl = 'https://eventor.orientering.se/Events/StartList';
+  // The start list in IOF XML 3.0 has the course lengths. The web page of the start list is behind a browser
+  // check (Cloudflare) that the server cannot pass.
+  lengthUrl = 'https://eventor.orientering.se/api/starts/event/iofxml';
   competitorsUrl = 'https://eventor.orientering.se/api/competitors';
   personResultUrl = 'https://eventor.orientering.se/api/results/person';
   externalLoginUrl = 'https://eventor.orientering.se/api/externalLoginUrl';
@@ -361,15 +428,18 @@ interface IMapProps {
   saveUrl: string;
   queryUrl: string;
   requireLogin?: boolean;
+  /** Show the club's tracks on the dashboard (main page) map, default true */
+  showTracksOnDashboard?: boolean;
   layers: IAnyLayerProps[];
 }
 
 interface IMapModel extends Omit<
   IMapProps,
-  'layers' | 'defaultZoomLevel' | 'minZoomLevel' | 'maxZoomLevel' | 'requireLogin'
+  'layers' | 'defaultZoomLevel' | 'minZoomLevel' | 'maxZoomLevel' | 'requireLogin' | 'showTracksOnDashboard'
 > {
   layers: IAnyLayer[];
   requireLogin: boolean;
+  showTracksOnDashboard: boolean;
   fullExtent: IExtentProps;
   defaultZoomLevel: number;
   minZoomLevel: number;
@@ -385,14 +455,16 @@ class MapModel implements IMapModel {
   saveUrl = '';
   queryUrl = '';
   requireLogin = false;
+  showTracksOnDashboard = true;
   layers: IAnyLayer[] = [];
   private _fullExtentCache?: IExtentProps;
 
   constructor(options: Partial<IMapProps>) {
     if (options) {
-      const { layers, requireLogin, ...rest } = options;
+      const { layers, requireLogin, showTracksOnDashboard, ...rest } = options;
       Object.assign(this, rest);
       if (requireLogin != null) this.requireLogin = requireLogin;
+      if (showTracksOnDashboard != null) this.showTracksOnDashboard = showTracksOnDashboard;
       if (layers)
         this.layers = layers.map(l =>
           l.type === 'base-tile'
@@ -407,6 +479,7 @@ class MapModel implements IMapModel {
       minZoomLevel: observable,
       maxZoomLevel: observable,
       requireLogin: observable,
+      showTracksOnDashboard: observable,
       layers: observable,
       fullExtent: computed
     });
@@ -452,6 +525,29 @@ class MapModel implements IMapModel {
   }
 }
 
+/** Buy the map as a PDF made on the server, see README "Buy maps" */
+export interface IMapExportProps {
+  /** mapExport/mapExport.php on the server */
+  url: string;
+  /**
+   * The tile layers (in map.layers) that can be bought, e.g. ['OrienteeringTileLayer'], the buyer chooses one when there
+   * are more. Each one must also be in cMAP_EXPORT_LAYERS on the server (with its tiles).
+   */
+  layerIds: string[];
+  /**
+   * The frames the buyer chooses among (the first is chosen from the start). The id is a frame on the server
+   * (php/include/mapExportFrames/{id}.php), the name is shown per language, e.g. { sv: 'OK Orion', en: 'OK Orion' }.
+   * Without frames the server uses its own (cMAP_EXPORT_FRAME).
+   */
+  frames?: IMapExportFrameProps[];
+}
+
+export interface IMapExportFrameProps {
+  id: string;
+  /** The name of the frame per language ('sv', 'en') */
+  name: Record<string, string>;
+}
+
 export interface IMobxClubModelProps {
   title: string;
   titleLogo?: ILogoProps;
@@ -461,6 +557,8 @@ export interface IMobxClubModelProps {
   attachmentUrl: string;
   loginUrl: string;
   logoutUrl: string;
+  socialLogin?: ISocialLoginProps;
+  social?: ISocialProps;
   theme: IThemeProps;
   modules: IModuleProps[];
   links: ILinkProps[];
@@ -474,6 +572,8 @@ export interface IMobxClubModelProps {
   facebookUrl?: string;
   invoice: IInvoiceProps;
   clubInfo: IClubInfoProps;
+  settings?: ISettingsProps;
+  mapExport?: IMapExportProps;
 }
 
 export interface IMobxClubModel extends Omit<IMobxClubModelProps, 'map' | 'modules' | 'raceClubs' | 'eventor'> {
@@ -482,6 +582,8 @@ export interface IMobxClubModel extends Omit<IMobxClubModelProps, 'map' | 'modul
   raceClubs?: IRaceClubs;
   eventor?: Eventor;
   setRaceClubs: (raceClubs: IRaceClubsProps) => void;
+  /** The account from the server over the one in the club config, undefined = only the club config (logged out) */
+  setPaymentAccount: (account?: Partial<Record<PaymentAccountKeys, unknown>>) => void;
   module: (name: ModuleNameTypes) => IModule | undefined;
 }
 
@@ -494,6 +596,8 @@ export class MobxClubModel implements IMobxClubModel {
   attachmentUrl = '/showfile.php?iFileID=';
   loginUrl = '/log_in.php';
   logoutUrl = '/log_out.php';
+  socialLogin?: ISocialLoginProps;
+  social?: ISocialProps;
   theme: IThemeProps;
   modules: IModule[] = [];
   links: ILinkProps[] = [];
@@ -507,6 +611,10 @@ export class MobxClubModel implements IMobxClubModel {
   facebookUrl?: string;
   invoice: IInvoiceProps;
   clubInfo: IClubInfoProps;
+  settings?: ISettingsProps;
+  mapExport?: IMapExportProps;
+  /** The invoice settings in the club config, before the account from the server */
+  private configInvoice: IInvoiceProps;
 
   constructor(options: PickRequired<IMobxClubModelProps, 'title' | 'logo' | 'theme' | 'clubInfo'>) {
     const { title, logo, theme, map, modules, raceClubs, eventor, invoice, clubInfo, ...rest } = options;
@@ -524,6 +632,7 @@ export class MobxClubModel implements IMobxClubModel {
       daysToDueDate: 31,
       ...invoice
     };
+    this.configInvoice = this.invoice;
 
     if (options?.theme?.typography.useNextVariants === undefined) this.theme.typography.useNextVariants = true;
 
@@ -536,6 +645,8 @@ export class MobxClubModel implements IMobxClubModel {
       attachmentUrl: observable,
       loginUrl: observable,
       logoutUrl: observable,
+      socialLogin: observable,
+      social: observable,
       theme: observable,
       modules: observable,
       links: observable,
@@ -549,13 +660,28 @@ export class MobxClubModel implements IMobxClubModel {
       facebookUrl: observable,
       invoice: observable,
       clubInfo: observable,
-      setRaceClubs: action.bound
+      settings: observable,
+      mapExport: observable,
+      setRaceClubs: actionBound,
+      setPaymentAccount: actionBound
     });
   }
 
   setRaceClubs(raceClubs: IRaceClubsProps) {
     this.raceClubs = new RaceClubs(raceClubs);
     if (this.eventor?.organisationId) this.raceClubs.setSelectedClubByEventorId(this.eventor.organisationId);
+  }
+
+  setPaymentAccount(account?: Partial<Record<PaymentAccountKeys, unknown>>) {
+    const invoice: IInvoiceProps = { ...this.configInvoice };
+    paymentAccountKeys.forEach(key => {
+      const value = account?.[key];
+      if (typeof value !== 'string' || value.trim() === '') return;
+      if (key === 'accountType') {
+        if (value === 'Bankgiro' || value === 'PlusGirot') invoice.accountType = value;
+      } else invoice[key] = value.trim();
+    });
+    this.invoice = invoice;
   }
 
   module(name: ModuleNameTypes) {

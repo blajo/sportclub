@@ -1,14 +1,25 @@
-import { Form, message, Spin } from 'antd';
+import { Form, message, Modal, Spin } from 'antd';
 import dayjs from 'dayjs';
 import { observer } from 'mobx-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { styled } from 'styled-components';
 import { IRaceClubsProps } from '../../models/resultModel';
 import { PostJsonData } from '../../utils/api';
 import { INumberOption, IOption } from '../../utils/formHelper';
 import { useMobxStore } from '../../utils/mobxStore';
-import { getPdf, getZip, IPrintInput, IPrintObject, IPrintTable, IPrintTableColumn } from '../../utils/pdf';
+import { mobileMediaQuery, useIsMobile } from '../../utils/useIsMobile';
+import {
+  getPdf,
+  getZip,
+  IPdfFit,
+  IPrintInput,
+  IPrintObject,
+  IPrintTable,
+  IPrintTableColumn,
+  PdfIndentedText,
+  PdfProgress
+} from '../../utils/pdf';
 import {
   IClubViewResultResponse,
   IEventViewResultResponse,
@@ -25,9 +36,17 @@ import {
   raceLightConditionOptions
 } from '../../utils/resultConstants';
 import { FormatTime } from '../../utils/resultHelper';
+import {
+  IsTotalRow,
+  TotalRowClassName,
+  TotalRowKey,
+  WithTotalColumns,
+  WithTotalRows
+} from '../../utils/resultTotalRows';
 import FormItem from '../formItems/FormItem';
 import { FormSelect } from '../formItems/FormSelect';
 import { SpinnerDiv, StyledTable } from '../styled/styled';
+import { ConfirmPdfFit } from '../tableSettings/PdfFitModal';
 import TablePrintSettingButtons from '../tableSettings/TablePrintSettingButtons';
 
 let abortLoading = false;
@@ -40,17 +59,54 @@ const StyledTable2 = styled.table`
   &&& tr td {
     padding-right: 20px;
   }
+  ${mobileMediaQuery} {
+    &&& tr td {
+      padding-right: 12px;
+      vertical-align: top;
+    }
+    &&& tr td:first-child {
+      white-space: nowrap;
+    }
+  }
 `;
 
+type InfoPair = [label: string, value: ReactNode];
+
+/** Labels with their values, two pairs on each row (one on a phone, else the values get squeezed) */
+const InfoTable = ({ pairs, pairsPerRow }: { pairs: InfoPair[]; pairsPerRow: number }) => (
+  <StyledTable2>
+    <tbody>
+      {Array.from({ length: Math.ceil(pairs.length / pairsPerRow) }, (_, row) => (
+        <tr key={row}>
+          {pairs.slice(row * pairsPerRow, (row + 1) * pairsPerRow).map(([label, value]) => (
+            <Fragment key={label}>
+              <td>
+                <b>{label}:</b>
+              </td>
+              <td>{value}</td>
+            </Fragment>
+          ))}
+        </tr>
+      ))}
+    </tbody>
+  </StyledTable2>
+);
+
+// Wraps on a phone: the year and the race/competitor on the first line, the buttons on the next
 const StyledRow = styled.div`
-  display: block;
-  white-space: nowrap;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  column-gap: 8px;
   width: 100%;
 `;
 const Col = styled.div`
-  display: inline-block;
-  margin-left: 5px;
-  vertical-align: bottom;
+  flex: none;
+`;
+const SelectCol = styled.div`
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 600px;
 `;
 
 interface IViewResultsProps {
@@ -59,18 +115,33 @@ interface IViewResultsProps {
 
 const ViewResults = observer(({ isIndividual }: IViewResultsProps) => {
   const { t } = useTranslation();
+  const pairsPerRow = useIsMobile() ? 1 : 2;
   const { clubModel, sessionModel } = useMobxStore();
   const [events, setEvents] = useState<IEventViewResultResponse[]>([]);
   const [result, setResult] = useState<IIndividualViewResultResponse | IClubViewResultResponse | undefined>();
   const [year, setYear] = useState(new Date().getFullYear());
   const [competitorId, setCompetitorId] = useState<number>(0);
   const [loading, setLoading] = useState(true);
+  const [form] = Form.useForm();
   const formId = useMemo(() => 'viewResultsForm' + Math.floor(Math.random() * 10000000000000000), []);
   const [columnsSetting, setColumnsSetting] = useState<IPrintSettingsColumn[]>([]);
   const [processed, setProcessed] = useState(0);
   const [total, setTotal] = useState(0);
   const [spinnerTitle, setSpinnerTitle] = useState<string | null>(null);
   const [spinnerText, setSpinnerText] = useState<string | null>(null);
+  const [modal, contextHolder] = Modal.useModal();
+  /** Asked when a table is too wide for the page */
+  const confirmFit = useCallback((fit: IPdfFit) => ConfirmPdfFit(t, modal, fit), [t, modal]);
+  /** How far the PDF has come, shown in the dialog of the progress */
+  const onPdfProgress = useCallback<PdfProgress>(
+    (phase, done, total, text) => {
+      setSpinnerTitle(t(phase === 'measure' ? 'common.PdfMeasuring' : 'common.PdfCreating'));
+      if (text !== undefined) setSpinnerText(text);
+      setTotal(total);
+      setProcessed(done);
+    },
+    [t]
+  );
   const columns = useMemo<IPrintTableColumn<IViewResult | IViewTeamResult>[]>(() => {
     const cols: IPrintTableColumn<IViewResult | IViewTeamResult>[] = [];
     if (isIndividual) {
@@ -154,9 +225,10 @@ const ViewResults = observer(({ isIndividual }: IViewResultsProps) => {
       dataIndex: 'competitorTime',
       key: 'competitorTime',
       render: (value: string, record) =>
-        record.failedReason != null
+        // A time beats "Fullföljt", only show the status when there is no time to show
+        record.failedReason != null && !(record.failedReason === failedReasons.Finished && value != null)
           ? record.failedReason.charAt(0).toUpperCase() + record.failedReason.substr(1).toLowerCase()
-          : record.failedReason == null && value == null
+          : value == null
             ? null
             : FormatTime(value)
     });
@@ -552,18 +624,26 @@ const ViewResults = observer(({ isIndividual }: IViewResultsProps) => {
 
       if (Array.isArray(printResult?.results) && printResult.results.length > 0) {
         tables.push({
-          columns: [...columns, ...(resultsColumns as IPrintTableColumn<IViewResult | IViewTeamResult>[])].filter(col =>
-            settings.pdf.columns.some(s => col.key === s.key && s.selected)
+          columns: WithTotalColumns(
+            [...columns, ...(resultsColumns as IPrintTableColumn<IViewResult | IViewTeamResult>[])].filter(col =>
+              settings.pdf.columns.some(s => col.key === s.key && s.selected)
+            ),
+            PdfIndentedText(t('results.Total'))
           ),
-          dataSource: printResult.results as (IViewResult | IViewTeamResult)[]
+          dataSource: WithTotalRows(printResult.results as IViewResult[]),
+          isSubRow: IsTotalRow
         });
       }
       if (Array.isArray(printResult?.teamResults) && printResult.teamResults.length > 0) {
         tables.push({
-          columns: [...columns, ...(teamResultsColumns as IPrintTableColumn<IViewResult | IViewTeamResult>[])].filter(
-            col => settings.pdf.columns.some(s => col.key === s.key && s.selected)
+          columns: WithTotalColumns(
+            [...columns, ...(teamResultsColumns as IPrintTableColumn<IViewResult | IViewTeamResult>[])].filter(col =>
+              settings.pdf.columns.some(s => col.key === s.key && s.selected)
+            ),
+            PdfIndentedText(t('results.Total'))
           ),
-          dataSource: printResult.teamResults as (IViewResult | IViewTeamResult)[]
+          dataSource: WithTotalRows(printResult.teamResults as IViewTeamResult[]),
+          isSubRow: IsTotalRow
         });
       }
 
@@ -714,7 +794,15 @@ const ViewResults = observer(({ isIndividual }: IViewResultsProps) => {
 
       try {
         const printObject = getPrintObject(settings, result, competitorId);
-        await getPdf(clubModel.corsProxy, clubModel.logo.url, printObject.header, [printObject], settings.pdf);
+        await getPdf(
+          clubModel.corsProxy,
+          clubModel.logo.url,
+          printObject.header,
+          [printObject],
+          settings.pdf,
+          confirmFit,
+          onPdfProgress
+        );
       } catch (e: unknown) {
         if (e && (e as { message: string }).message) message.error((e as { message: string }).message);
       }
@@ -722,7 +810,7 @@ const ViewResults = observer(({ isIndividual }: IViewResultsProps) => {
       setSpinnerTitle(null);
       setSpinnerText(null);
     },
-    [result, clubModel.corsProxy, clubModel.logo.url, t, getPrintObject, competitorId]
+    [result, clubModel.corsProxy, clubModel.logo.url, t, getPrintObject, competitorId, confirmFit, onPdfProgress]
   );
 
   const onPrintAll = useCallback(
@@ -797,7 +885,9 @@ const ViewResults = observer(({ isIndividual }: IViewResultsProps) => {
             clubModel.logo.url,
             `${t(isIndividual ? 'results.Individual' : 'results.Latest')} ${year}`,
             printObjects,
-            settings.pdf
+            settings.pdf,
+            confirmFit,
+            onPdfProgress
           );
         } else {
           await getZip(
@@ -805,7 +895,9 @@ const ViewResults = observer(({ isIndividual }: IViewResultsProps) => {
             clubModel.logo.url,
             `${t(isIndividual ? 'results.Individual' : 'results.Latest')} ${year}`,
             printObjects,
-            settings.pdf
+            settings.pdf,
+            confirmFit,
+            onPdfProgress
           );
         }
       } catch (e) {
@@ -815,7 +907,7 @@ const ViewResults = observer(({ isIndividual }: IViewResultsProps) => {
       setSpinnerTitle(null);
       setSpinnerText(null);
     },
-    [t, clubModel, sessionModel, isIndividual, year, events, getPrintObject]
+    [t, clubModel, sessionModel, isIndividual, year, events, getPrintObject, confirmFit, onPdfProgress]
   );
 
   const Spinner = (
@@ -837,6 +929,7 @@ const ViewResults = observer(({ isIndividual }: IViewResultsProps) => {
 
   return (
     <Form
+      form={form}
       id={formId}
       layout="vertical"
       initialValues={{
@@ -854,7 +947,7 @@ const ViewResults = observer(({ isIndividual }: IViewResultsProps) => {
             />
           </FormItem>
         </Col>
-        <Col style={{ width: 'calc(100% - 276px)' }}>
+        <SelectCol>
           {isIndividual ? (
             <FormItem name="Competitor" label={t('results.Competitor')}>
               <FormSelect
@@ -864,8 +957,7 @@ const ViewResults = observer(({ isIndividual }: IViewResultsProps) => {
                     option!.label!.toString().toLowerCase().indexOf(input.toLowerCase()) >= 0
                 }}
                 disabled={loading}
-                style={{ maxWidth: 600, width: '100%' }}
-                popupMatchSelectWidth={false}
+                style={{ width: '100%' }}
                 options={
                   loading || !clubModel.raceClubs ? [] : (clubModel.raceClubs.selectedClub?.competitorsOptions ?? [])
                 }
@@ -881,14 +973,13 @@ const ViewResults = observer(({ isIndividual }: IViewResultsProps) => {
                     option!.label!.toString().toLowerCase().indexOf(input.toLowerCase()) >= 0
                 }}
                 disabled={loading}
-                style={{ maxWidth: 600, width: '100%' }}
-                popupMatchSelectWidth={false}
+                style={{ width: '100%' }}
                 options={eventOptions}
                 onChange={eventId => updateEvent(eventId)}
               />
             </FormItem>
           )}
-        </Col>
+        </SelectCol>
         <Col>
           <TablePrintSettingButtons
             localStorageName="results"
@@ -910,23 +1001,14 @@ const ViewResults = observer(({ isIndividual }: IViewResultsProps) => {
         </Col>
       </StyledRow>
       {!loading && competitorId && result && isIndividual ? (
-        <StyledTable2>
-          <tr>
-            <td>
-              <b>{t('results.Competitor')}:</b>
-            </td>
-            <td>{clubModel.raceClubs?.selectedClub?.competitorById(competitorId)?.fullName}</td>
-            <td>
-              <b>{t('calendar.Year')}:</b>
-            </td>
-            <td>{year}</td>
-          </tr>
-          <tr>
-            <td>
-              <b>{t('results.TotalFeeToClub')}:</b>
-            </td>
-            <td>
-              {(result.results
+        <InfoTable
+          pairsPerRow={pairsPerRow}
+          pairs={[
+            [t('results.Competitor'), clubModel.raceClubs?.selectedClub?.competitorById(competitorId)?.fullName],
+            [t('calendar.Year'), year],
+            [
+              t('results.TotalFeeToClub'),
+              (result.results
                 ? (result.results as { feeToClub: number; serviceFeeToClub: number }[]).reduce(
                     (sum, obj) => (sum += obj.feeToClub + obj.serviceFeeToClub),
                     0
@@ -937,63 +1019,49 @@ const ViewResults = observer(({ isIndividual }: IViewResultsProps) => {
                       (sum, obj) => (sum += obj.serviceFeeToClub),
                       0
                     )
-                  : 0)}
-            </td>
-          </tr>
-        </StyledTable2>
+                  : 0)
+            ]
+          ]}
+        />
       ) : null}
       {!loading && clubResult && !isIndividual ? (
-        <StyledTable2>
-          <tr>
-            <td>
-              <b>{t('results.Club')}:</b>
-            </td>
-            <td>{clubResult.organiserName}</td>
-            <td>
-              <b>{t('results.Name')}:</b>
-            </td>
-            <td>{clubResult.name}</td>
-          </tr>
-          <tr>
-            <td>
-              <b>{t('results.Date')}:</b>
-            </td>
-            <td>{clubResult.raceDate}</td>
-            <td>
-              <b>{t('results.RaceLightCondition')}:</b>
-            </td>
-            <td>{raceLightConditionOptions(t).find(opt => opt.code === clubResult.raceLightCondition)?.description}</td>
-          </tr>
-          <tr>
-            <td>
-              <b>{t('results.RaceDistance')}:</b>
-            </td>
-            <td>{raceDistanceOptions(t).find(opt => opt.code === clubResult.raceDistance)?.description}</td>
-            <td>
-              <b>{t('results.EventClassification')}:</b>
-            </td>
-            <td>
-              {
-                clubModel.raceClubs?.eventClassificationOptions.find(
-                  opt => opt.code === clubResult.eventClassificationId
-                )?.description
-              }
-            </td>
-          </tr>
-          <tr>
-            <td>
-              <b>{t('results.Sport')}:</b>
-            </td>
-            <td>{clubModel.raceClubs?.sportOptions.find(opt => opt.code === clubResult.sportCode)?.description}</td>
-          </tr>
-        </StyledTable2>
+        <InfoTable
+          pairsPerRow={pairsPerRow}
+          pairs={[
+            [t('results.Club'), clubResult.organiserName],
+            [t('results.Name'), clubResult.name],
+            [t('results.Date'), clubResult.raceDate],
+            [
+              t('results.RaceLightCondition'),
+              raceLightConditionOptions(t).find(opt => opt.code === clubResult.raceLightCondition)?.description
+            ],
+            [
+              t('results.RaceDistance'),
+              raceDistanceOptions(t).find(opt => opt.code === clubResult.raceDistance)?.description
+            ],
+            [
+              t('results.EventClassification'),
+              clubModel.raceClubs?.eventClassificationOptions.find(opt => opt.code === clubResult.eventClassificationId)
+                ?.description
+            ],
+            [
+              t('results.Sport'),
+              clubModel.raceClubs?.sportOptions.find(opt => opt.code === clubResult.sportCode)?.description
+            ]
+          ]}
+        />
       ) : null}
       {!loading && result && result.results?.length ? (
         <StyledTable
-          columns={[...(columns as IPrintTableColumn<IViewResult>[]), ...resultsColumns].filter(col =>
-            columnsSetting.some(s => col.key === s.key && s.selected)
+          columns={WithTotalColumns(
+            [...(columns as IPrintTableColumn<IViewResult>[]), ...resultsColumns].filter(col =>
+              columnsSetting.some(s => col.key === s.key && s.selected)
+            ),
+            <span className="table-cell-indent">{t('results.Total')}</span>
           )}
-          dataSource={result.results}
+          dataSource={WithTotalRows(result.results as IViewResult[])}
+          rowKey={TotalRowKey}
+          rowClassName={TotalRowClassName}
           size="middle"
           pagination={false}
           scroll={{ x: true }}
@@ -1003,15 +1071,21 @@ const ViewResults = observer(({ isIndividual }: IViewResultsProps) => {
       ) : null}
       {!loading && result && result.teamResults?.length ? (
         <StyledTable
-          columns={[...(columns as IPrintTableColumn<IViewTeamResult>[]), ...teamResultsColumns].filter(col =>
-            columnsSetting.some(s => col.key === s.key && s.selected)
+          columns={WithTotalColumns(
+            [...(columns as IPrintTableColumn<IViewTeamResult>[]), ...teamResultsColumns].filter(col =>
+              columnsSetting.some(s => col.key === s.key && s.selected)
+            ),
+            <span className="table-cell-indent">{t('results.Total')}</span>
           )}
-          dataSource={result.teamResults}
+          dataSource={WithTotalRows(result.teamResults as IViewTeamResult[])}
+          rowKey={TotalRowKey}
+          rowClassName={TotalRowClassName}
           size="middle"
           pagination={false}
           scroll={{ x: true }}
         />
       ) : null}
+      {contextHolder}
     </Form>
   );
 });

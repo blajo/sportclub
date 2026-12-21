@@ -72,7 +72,11 @@ const CompetitorTitle = observer(({ competitor }: ICompetitorTitleProps) => {
   const { clubModel, sessionModel } = useMobxStore();
   const [editModalIsOpen, setEditModalIsOpen] = useState(false);
   const [competitorInfo, setCompetitorInfo] = useState<ICompetitorInfo | undefined>();
-  const canEdit = sessionModel.isAdmin || sessionModel.name === competitor.name;
+  // The server checks that the competitor is linked to the user (by an administrator or through Eventor)
+  const canEdit =
+    sessionModel.isAdmin ||
+    sessionModel.competitorId === competitor.competitorId ||
+    sessionModel.name === competitor.name;
   const {
     token: { borderRadius }
   } = useToken();
@@ -101,7 +105,7 @@ const CompetitorTitle = observer(({ competitor }: ICompetitorTitleProps) => {
     <Row align="top" gutter={15}>
       <Col xs={24} flex="140px">
         {competitorInfo?.thumbnail ? (
-          <StyledImage src={competitorInfo.thumbnail} border-radius={borderRadius} />
+          <StyledImage src={competitorInfo.thumbnail} alt={competitor.name} border-radius={borderRadius} />
         ) : (
           <StyledAvatar shape="square" icon={<UserOutlined />} border-radius={borderRadius} />
         )}

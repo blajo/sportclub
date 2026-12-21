@@ -1,35 +1,38 @@
-import { Button, message, Modal, Popconfirm } from 'antd';
+import { Button, message, Popconfirm } from 'antd';
 import { observer } from 'mobx-react';
 import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { styled } from 'styled-components';
 import { IModule } from '../../models/mobxClubModel';
+import { SocialTargetType } from '../../models/socialModel';
 import { useMobxStore } from '../../utils/mobxStore';
+import { useIsMobile } from '../../utils/useIsMobile';
 import { useSize } from '../../utils/useSize';
+import SocialBar from '../social/SocialBar';
+import SocialSection from '../social/SocialSection';
+import { ScrollBodyModal } from '../styled/ScrollBodyModal';
 
+// Transient props ($), so they aren't given to the div
 interface IItemProps {
-  maxHeight?: number;
+  $maxHeight?: number;
 }
-const ItemHolder = styled.div<IItemProps & { paddingBottom: number }>`
-  max-height: ${({ maxHeight, paddingBottom }) => (maxHeight ? maxHeight : 300) + paddingBottom}px;
+const ItemHolder = styled.div<IItemProps & { $paddingBottom: number; $extraHeight: number }>`
+  max-height: ${({ $maxHeight, $paddingBottom, $extraHeight }) => ($maxHeight ? $maxHeight : 300) + $paddingBottom + $extraHeight}px;
   overflow: hidden;
-  padding-bottom: ${({ paddingBottom }) => paddingBottom}px;
+  padding-bottom: ${({ $paddingBottom }) => $paddingBottom}px;
 `;
-const ItemFadeOut = styled.div<IItemProps & { height: number | undefined }>`
-  -webkit-column-break-inside: avoid;
-  page-break-inside: avoid;
-  break-inside: avoid-column;
-  max-height: ${({ maxHeight }) => (maxHeight ? maxHeight : 300)}px;
+const ItemFadeOut = styled.div<IItemProps & { $height: number | undefined }>`
+  break-inside: avoid;
+  max-height: ${({ $maxHeight }) => ($maxHeight ? $maxHeight : 300)}px;
   overflow: hidden;
   padding-left: 0;
   padding-right: 0;
   position: relative;
   cursor: pointer;
-  ${({ maxHeight, height }) =>
-    height != null &&
-    height > (maxHeight ? maxHeight : 300) &&
+  ${({ $maxHeight, $height }) =>
+    $height != null &&
+    $height > ($maxHeight ? $maxHeight : 300) &&
     `
-  -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 70px), transparent);
   mask-image: linear-gradient(to bottom, black calc(100% - 70px), transparent);
   `}
 `;
@@ -38,21 +41,26 @@ interface IContentProps {
   columns: number;
 }
 const StyledModalContent = styled.div<IContentProps>`
-  -webkit-columns: ${props => props.columns} 200px;
-  -moz-columns: ${props => props.columns} 200px;
   columns: ${props => props.columns} 200px;
-  -webkit-column-gap: 1em;
-  -moz-column-gap: 1em;
   column-gap: 1em;
-  -webkit-column-rule: 1px dotted #ccc;
-  -moz-column-rule: 1px dotted #ccc;
   column-rule: 1px dotted #ccc;
 `;
 
+export interface IFadeOutItemSocial {
+  targetType: SocialTargetType;
+  targetId: string | number;
+  /** On the card: full = always the buttons, compact = only when someone has reacted, none = only in the modal */
+  card?: 'full' | 'compact' | 'none';
+}
+
 interface IFadeOutItemProps {
   ref?: React.ForwardedRef<HTMLDivElement>;
+  /** Reactions and comments */
+  social?: IFadeOutItemSocial;
   content: React.ReactNode;
   module: IModule;
+  /** Stays at the top of the dialog when the content scrolls */
+  modalTitle?: React.ReactNode;
   modalContent: React.ReactNode;
   modalColumns: number;
   editFormContent?: React.ReactElement<{ open?: boolean; onClose?: () => void }>;
@@ -68,6 +76,7 @@ const FadeOutItem = observer(
     ref,
     content,
     module,
+    modalTitle,
     modalContent,
     modalColumns,
     editFormContent,
@@ -76,10 +85,12 @@ const FadeOutItem = observer(
     onDelete,
     deleteAllPromise,
     onDeleteAll,
-    maxHeight
+    maxHeight,
+    social
   }: IFadeOutItemProps) => {
     const { sessionModel } = useMobxStore();
     const { t } = useTranslation();
+    const isMobile = useIsMobile();
     const [saving, setSaving] = useState(false);
     const [showModalItem, setShowModalItem] = useState(false);
     const [showEdit, setShowEdit] = useState(false);
@@ -167,20 +178,35 @@ const FadeOutItem = observer(
         : null;
 
     return (
-      <ItemHolder ref={ref} maxHeight={maxHeight} paddingBottom={paddingBottom}>
+      <ItemHolder
+        ref={ref}
+        $maxHeight={maxHeight}
+        $paddingBottom={paddingBottom}
+        $extraHeight={social && social.card !== 'none' ? 32 : 0}
+      >
         <ItemFadeOut
-          maxHeight={maxHeight}
-          height={height != null ? height - paddingBottom : undefined}
+          $maxHeight={maxHeight}
+          $height={height != null ? height - paddingBottom : undefined}
           onClick={openModal}
         >
           <div ref={fadeOutRef}>{content}</div>
         </ItemFadeOut>
-        <Modal
+        {social && social.card !== 'none' ? (
+          <SocialBar
+            targetType={social.targetType}
+            targetId={social.targetId}
+            compact={social.card === 'compact'}
+            onComments={openModal}
+          />
+        ) : null}
+        <ScrollBodyModal
           closable={false}
           maskClosable={false}
           open={showModalItem}
-          width="calc(100% - 80px)"
-          style={{ top: 40, minWidth: 560, maxWidth: 800 }}
+          title={modalTitle}
+          // % of the visible area (100vw also counts a scrollbar and made the dialog wider than the screen)
+          width="min(800px, max(min(560px, calc(100% - 16px)), calc(100% - 80px)))"
+          style={{ top: isMobile ? 8 : 40, paddingBottom: isMobile ? 8 : undefined }}
           footer={[
             ShowDeleteAllButton,
             ShowDeleteButton,
@@ -192,7 +218,8 @@ const FadeOutItem = observer(
           onCancel={closeModal}
         >
           <StyledModalContent columns={modalColumns}>{modalContent}</StyledModalContent>
-        </Modal>
+          {social && showModalItem ? <SocialSection targetType={social.targetType} targetId={social.targetId} /> : null}
+        </ScrollBodyModal>
         {EditFormContent}
       </ItemHolder>
     );

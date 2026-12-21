@@ -1,4 +1,4 @@
-import { Form, Input, message, Modal } from 'antd';
+import { Form, Input, message } from 'antd';
 import { observer } from 'mobx-react';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,14 +11,8 @@ import { ICompetitorInfoRequest } from '../../utils/requestInterfaces';
 import { ICompetitorInfo } from '../../utils/responseCompetitorInterfaces';
 import FormItem from '../formItems/FormItem';
 import UploadDragger from '../formItems/UploadDragger';
+import { ScrollBodyModal } from '../styled/ScrollBodyModal';
 
-const StyledModal = styled(Modal)`
-  &&& .ant-modal-body {
-    max-height: calc(100vh - 200px);
-    overflow-y: scroll;
-    overflow-x: hidden;
-  }
-`;
 const StyledModalContent = styled.div``;
 
 interface ICompetitorInfoFormProps extends ICompetitorInfoRequest {
@@ -62,9 +56,7 @@ const CompetitorPresentationModal = observer(
           saveUrl,
           {
             ...values,
-            iType: 'COMPETITOR_INFO',
-            username: sessionModel.username,
-            password: sessionModel.password
+            iType: 'COMPETITOR_INFO'
           },
           true,
           sessionModel.authorizationHeader
@@ -81,18 +73,11 @@ const CompetitorPresentationModal = observer(
             setSaving(false);
           });
       },
-      [
-        clubModel.modules,
-        onChange,
-        onClose,
-        sessionModel.authorizationHeader,
-        sessionModel.password,
-        sessionModel.username
-      ]
+      [clubModel.modules, onChange, onClose, sessionModel.authorizationHeader]
     );
 
     return (
-      <StyledModal
+      <ScrollBodyModal
         closable={false}
         maskClosable={false}
         title={`${t('competitor.Edit')} - ${name}`}
@@ -139,13 +124,13 @@ const CompetitorPresentationModal = observer(
               <Input type="hidden" />
             </FormItem>
             <FormItem name="iSeniorAchievements" label={t('competitor.Senior')}>
-              <Input />
+              <Input.TextArea autoSize={{ minRows: 1, maxRows: 4 }} />
             </FormItem>
             <FormItem name="iJuniorAchievements" label={t('competitor.Junior')}>
-              <Input />
+              <Input.TextArea autoSize={{ minRows: 1, maxRows: 4 }} />
             </FormItem>
             <FormItem name="iYouthAchievements" label={t('competitor.Youth')}>
-              <Input />
+              <Input.TextArea autoSize={{ minRows: 1, maxRows: 4 }} />
             </FormItem>
             <UploadDragger
               form={form}
@@ -160,7 +145,7 @@ const CompetitorPresentationModal = observer(
             </FormItem>
           </Form>
         </StyledModalContent>
-      </StyledModal>
+      </ScrollBodyModal>
     );
   }
 );

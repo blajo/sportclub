@@ -22,6 +22,7 @@ import {
 } from './responseEventorInterfaces';
 import {
   AwardTypes,
+  ClassTypeShortName,
   EventClassificationIdTypes,
   LightConditionTypes,
   PaymentTypes,
@@ -117,13 +118,16 @@ export const ConvertSecondsToTime = (timeInSeconds: number): string => {
 };
 
 export const ConvertSecondsWithFractionsToTime = (timeInSeconds?: number): string | undefined => {
-  if (timeInSeconds == null) return undefined;
-  const hours = Math.floor(timeInSeconds / 3600);
-  const minutes = Math.floor((timeInSeconds - hours * 3600) / 60);
-  const seconds = Math.floor(timeInSeconds - hours * 3600 - minutes * 60);
-  const milliseconds = Math.floor(1000 * (timeInSeconds - hours * 3600 - minutes * 60 - seconds));
-  const time = dayjs(`${hours}:${minutes}:${seconds}.${milliseconds}`, 'HH:mm:ss.SSS');
-  return time.format('HH:mm:ss.SSS');
+  if (timeInSeconds == null || !Number.isFinite(timeInSeconds)) return undefined;
+  // Formatted directly: parsing "h:m:s.ms" with dayjs 'SSS' needs exactly three digits and gave
+  // "Invalid Date" whenever the milliseconds were below 100.
+  const totalMilliseconds = Math.round(timeInSeconds * 1000);
+  const hours = Math.floor(totalMilliseconds / 3600000);
+  const minutes = Math.floor((totalMilliseconds % 3600000) / 60000);
+  const seconds = Math.floor((totalMilliseconds % 60000) / 1000);
+  const milliseconds = totalMilliseconds % 1000;
+  const pad = (value: number, length = 2) => String(value).padStart(length, '0');
+  return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}.${pad(milliseconds, 3)}`;
 };
 
 export const WinnerTime = (timeStr: string, timeDiffStr: string | null, position: number): string | null => {
@@ -170,39 +174,54 @@ interface IFees {
   originalFee: number;
   lateFee: number;
 }
+const toDateString = (date: string | null | undefined): string | undefined => {
+  if (!date) return undefined;
+  const parsed = dayjs(date);
+  return parsed.isValid() ? parsed.format('YYYY-MM-DD') : undefined;
+};
+
+/**
+ * Whether an entry fee applies to a competitor born on the given date (YYYY-MM-DD), based on the optional
+ * FromDateOfBirth/ToDateOfBirth limits (both inclusive), e.g. adult and youth fees in an open class.
+ * With an unknown birthday the oldest age bracket is assumed, i.e. fees with a lower birth date limit are skipped.
+ */
+const IsFeeValidForBirthday = (fee: IEventorEntryFee, birthday: string | undefined): boolean => {
+  const fromDate = toDateString(fee.FromDateOfBirth?.Date);
+  const toDate = toDateString(fee.ToDateOfBirth?.Date);
+  if (!birthday) return !fromDate;
+  return (!fromDate || birthday >= fromDate) && (!toDate || birthday <= toDate);
+};
+
+const GetValidToDateTime = (fee: IEventorEntryFee): string | undefined =>
+  fee.ValidToDate?.Date ? `${fee.ValidToDate.Date} ${fee.ValidToDate.Clock ?? '23:59:59'}` : undefined;
+
 export const GetFees = (entryFees: IEventorEntryFee[], entryFeeIds: string[], competitorBirthday: string): IFees => {
   const fees: IFees = { originalFee: 0, lateFee: 0 };
   if (entryFeeIds == null) {
     return fees;
   }
+  const birthday = toDateString(competitorBirthday);
   const competitorEntryFees = entryFees.filter(
-    fee =>
-      entryFeeIds.includes(fee.EntryFeeId) &&
-      (!fee.FromDateOfBirth || dayjs(competitorBirthday, 'YYYY-MM-DD').isSameOrAfter(fee.FromDateOfBirth.Date)) &&
-      (!fee.ToDateOfBirth || dayjs(competitorBirthday, 'YYYY-MM-DD').isSameOrBefore(fee.ToDateOfBirth.Date))
+    fee => entryFeeIds.includes(fee.EntryFeeId) && IsFeeValidForBirthday(fee, birthday)
   );
   if (competitorEntryFees == null || competitorEntryFees.length === 0) {
     return fees;
   }
+  const isFixed = (fee: IEventorEntryFee) => (fee['@attributes']?.valueOperator ?? 'fixed') === 'fixed';
   const firstValidToDate = competitorEntryFees
-    .map(fee => (fee.ValidToDate ? `${fee.ValidToDate.Date} ${fee.ValidToDate.Clock}` : ''))
-    .filter(dateTime => dateTime !== '')
+    .map(GetValidToDateTime)
+    .filter((dateTime): dateTime is string => dateTime != null)
     .sort()
     .find(() => true);
+  const fixedFees = competitorEntryFees.filter(isFixed);
   const originalFees =
-    competitorEntryFees.length <= 1
-      ? competitorEntryFees
-      : competitorEntryFees.filter(
-          fee =>
-            (!fee.ValidFromDate || (fee.ValidToDate && fee.ValidToDate.Date === firstValidToDate)) &&
-            (fee['@attributes'].valueOperator ?? 'fixed') === 'fixed'
-        );
+    fixedFees.length <= 1
+      ? fixedFees
+      : fixedFees.filter(fee => !fee.ValidFromDate || GetValidToDateTime(fee) === firstValidToDate);
   const lateFees = competitorEntryFees.filter(
-    fee =>
-      !originalFees.map(oFee => oFee.EntryFeeId).includes(fee.EntryFeeId) &&
-      (fee['@attributes'].valueOperator ?? 'fixed') === 'fixed'
+    fee => !originalFees.map(oFee => oFee.EntryFeeId).includes(fee.EntryFeeId) && isFixed(fee)
   );
-  const extraPercentage = competitorEntryFees.find(fee => fee['@attributes'].valueOperator === 'percent');
+  const extraPercentage = competitorEntryFees.find(fee => fee['@attributes']?.valueOperator === 'percent');
 
   fees.originalFee = originalFees.map(fee => parseInt(fee.Amount)).reduce((a, b) => a + b, 0);
   fees.lateFee = lateFees.map(fee => parseInt(fee.Amount)).reduce((a, b) => a + b, 0);
@@ -213,25 +232,41 @@ export const GetFees = (entryFees: IEventorEntryFee[], entryFeeIds: string[], co
   return fees;
 };
 
-export const GetLength = (lengthHtmlJson: string, fullClassName: string): number | null => {
-  if (!lengthHtmlJson) {
-    return null;
+interface IStartListCourse {
+  Length?: string | number;
+}
+interface IStartListClassStart {
+  Class?: { Id?: string; Name?: string };
+  Course?: IStartListCourse | IStartListCourse[];
+  PersonStart?:
+    | { Start?: { Course?: IStartListCourse } | { Course?: IStartListCourse }[] }
+    | { Start?: { Course?: IStartListCourse } | { Course?: IStartListCourse }[] }[];
+}
+
+const toArray = <T>(value: T | T[] | null | undefined): T[] =>
+  value == null ? [] : Array.isArray(value) ? value : [value];
+
+/**
+ * The course length of each class, by the Eventor id of the class and by its name, from the start list of the race
+ * in IOF XML 3.0 (api/starts/event/iofxml). A class without a course of its own, e.g. with forked courses, gets
+ * the course of its first starter.
+ */
+export const GetCourseLengths = (startList: unknown): Map<string, number> => {
+  const lengths = new Map<string, number>();
+  const classStarts = toArray(
+    (startList as { ClassStart?: IStartListClassStart | IStartListClassStart[] } | undefined)?.ClassStart
+  );
+  for (const classStart of classStarts) {
+    const courses = [
+      ...toArray(classStart.Course),
+      ...toArray(classStart.PersonStart).flatMap(personStart => toArray(personStart.Start).map(start => start.Course))
+    ];
+    const length = courses.map(course => parseInt(String(course?.Length ?? ''), 10)).find(value => value > 0);
+    if (!length) continue;
+    if (classStart.Class?.Id != null) lengths.set(String(classStart.Class.Id), length);
+    if (classStart.Class?.Name) lengths.set(classStart.Class.Name, length);
   }
-  const searchText = `<h3>${fullClassName}</h3>`;
-  let classIndex = lengthHtmlJson.indexOf(searchText);
-  if (classIndex < 0) {
-    return null;
-  }
-  classIndex += searchText.length;
-  const meterIndex = lengthHtmlJson.indexOf('m,', classIndex);
-  if (meterIndex < 0) {
-    return null;
-  }
-  const lengthString = lengthHtmlJson.substr(classIndex, meterIndex - classIndex).replace(' ', '');
-  if (lengthString.length > 10 || isNaN(parseInt(lengthString))) {
-    return null;
-  }
-  return parseInt(lengthString);
+  return lengths;
 };
 
 export const GetSecondsWithFractionsPerKiloMeter = (timeString: string, length: number): number | undefined => {
@@ -243,6 +278,17 @@ export const GetSecondsWithFractionsPerKiloMeter = (timeString: string, length: 
 
   return secondsPerKilometer;
 };
+
+/**
+ * Finished, but without position or winner time. Either marked as finished/approved (e.g. beginner
+ * classes without times), or with a time but not ranked.
+ */
+const IsFinishedWithoutRanking = (
+  result: Pick<IRaceResultProps | IRaceTeamResultProps, 'failedReason' | 'competitorTime'>
+): boolean =>
+  result.failedReason === failedReasons.Approved ||
+  result.failedReason === failedReasons.Finished ||
+  (!result.failedReason && !!result.competitorTime);
 
 export const GetRacePoint = (
   raceEventClassification: IRaceEventClassificationProps,
@@ -261,7 +307,7 @@ export const GetRacePoint = (
     !result.competitorTime ||
     !result.winnerTime
   ) {
-    if (result.failedReason === failedReasons.Approved || result.failedReason === failedReasons.Finished) {
+    if (IsFinishedWithoutRanking(result)) {
       Math.round(basePoint / 3);
     } else {
       return null;
@@ -292,7 +338,7 @@ export const GetRaceOldPoint = (
     !result.competitorTime ||
     !result.winnerTime
   ) {
-    if (result.failedReason === failedReasons.Approved || result.failedReason === failedReasons.Finished) {
+    if (IsFinishedWithoutRanking(result)) {
       return 30;
     } else {
       return null;
@@ -332,7 +378,7 @@ export const GetPointRunTo1000 = (
     !result.competitorTime ||
     !result.winnerTime
   ) {
-    if (result.failedReason === failedReasons.Approved || result.failedReason === failedReasons.Finished) {
+    if (IsFinishedWithoutRanking(result)) {
       return 30;
     } else {
       return null;
@@ -432,7 +478,9 @@ export const CalculateCompetitorsFee = (
       const competitor = selectedClub.competitorById(result.competitorId);
       const age = competitor && raceEvent.raceDate ? GetAge(competitor.birthDay, raceEvent.raceDate) : null;
       const classClassification = eventClassifications
-        .find(ec => ec.eventClassificationId === raceEvent.eventClassificationId)
+        .find(
+          ec => ec.eventClassificationId === (result.deviantEventClassificationId ?? raceEvent.eventClassificationId)
+        )
         ?.classClassifications?.find(cc => cc.classClassificationId === result.classClassificationId);
 
       result.setNumberValueOrNull(
@@ -489,24 +537,96 @@ export const GetClassClassificationId = (
     return null;
   }
   const eventClassification = eventClassifications.find(ec => ec.eventClassificationId === eventClassificationId);
-  if (!eventClassification) {
+  if (!eventClassification?.classClassifications) {
     return null;
   }
-  const classClassification = eventClassification.classClassifications
-    ?.map(cc => ({
-      ...cc,
-      accuracy:
-        (cc.classTypeShortName && cc.classTypeShortName === classLevel.classTypeShortName ? 1 : 0) +
-        (!cc.ageUpperLimit || cc.ageUpperLimit >= classLevel.age ? 1 : 0) +
-        (!cc.ageLowerLimit || cc.ageLowerLimit <= classLevel.age ? 1 : 0)
-    }))
-    ?.filter(cc => cc.accuracy >= 2)
-    .sort((a, b) => b.accuracy - a.accuracy)
+  const typeMatch = (cc: IRaceClassClassificationProps) =>
+    cc.classTypeShortName && cc.classTypeShortName === classLevel.classTypeShortName ? 1 : 0;
+  const fitsUpper = (cc: IRaceClassClassificationProps) => !cc.ageUpperLimit || cc.ageUpperLimit >= classLevel.age;
+  const fitsLower = (cc: IRaceClassClassificationProps) => !cc.ageLowerLimit || cc.ageLowerLimit <= classLevel.age;
+  const nofAgeLimits = (cc: IRaceClassClassificationProps) => (cc.ageUpperLimit ? 1 : 0) + (cc.ageLowerLimit ? 1 : 0);
+
+  // Classifications whose age limits fit the class. Prefer same class type, then the most specific age
+  // limits (e.g. Junior/Ungdom before Senior), then the tightest limits. Stable sort keeps database order on ties.
+  const ageFitting = eventClassification.classClassifications.filter(cc => fitsUpper(cc) && fitsLower(cc));
+  let classClassification: IRaceClassClassificationProps | undefined = [...ageFitting]
+    .sort(
+      (a, b) =>
+        typeMatch(b) - typeMatch(a) ||
+        nofAgeLimits(b) - nofAgeLimits(a) ||
+        (a.ageUpperLimit || Number.MAX_SAFE_INTEGER) - (b.ageUpperLimit || Number.MAX_SAFE_INTEGER) ||
+        (b.ageLowerLimit || 0) - (a.ageLowerLimit || 0)
+    )
     .find(() => true);
+
   if (!classClassification) {
-    return null;
+    // Nothing fits the age limits, fall back to the best partial match
+    classClassification = eventClassification.classClassifications
+      .map(cc => ({ cc, accuracy: typeMatch(cc) + (fitsUpper(cc) ? 1 : 0) + (fitsLower(cc) ? 1 : 0) }))
+      .filter(x => x.accuracy >= 2)
+      .sort((a, b) => b.accuracy - a.accuracy)
+      .find(() => true)?.cc;
   }
-  return classClassification.classClassificationId;
+  return classClassification ? classClassification.classClassificationId : null;
+};
+
+/** Event classifications for championships where B-, C-, ... finals are classified as "SM(b-final)" */
+const championshipEventClassificationIds: EventClassificationIdTypes[] = ['A', 'B', 'C', 'D'];
+const lowerFinalEventClassificationId: EventClassificationIdTypes = 'E';
+/** Class types without a class classification in championships, classified as "Nationell tävling" */
+const nonChampionshipClassTypeShortNames: ClassTypeShortName[] = ['Ö', 'I', 'M', 'S'];
+const nonChampionshipEventClassificationId: EventClassificationIdTypes = 'F';
+/** Final letter, e.g. H21A, M21-A, H21 B, D20C-final. K, L and M are class suffixes (kort, lång, motion), not finals. */
+const finalClassNameRegExp = /^[HDMW]\d{1,2}\s*-?\s*([A-JN-Z])(?:\s*-?\s*final)?$/i;
+
+/**
+ * Class type for a lower final (B, C, D, ...) in a championship.
+ * B-final is "Huvudklass" (T), C-final and lower are "Ej högsta huvudklass" (S).
+ * A-final (H21, H21A, H21-A) and all other classes returns null.
+ */
+export const GetLowerFinalClassTypeShortName = (className?: string | null): ClassTypeShortName | null => {
+  const finalLetter = className?.trim().match(finalClassNameRegExp)?.[1]?.toUpperCase();
+  if (!finalLetter || finalLetter === 'A') return null;
+  return finalLetter === 'B' ? 'T' : 'S';
+};
+
+/** Class classification id for a class, with lower finals (B, C, ...) using their own class type */
+export const GetClassClassificationIdForClass = (
+  eventClassificationId: EventClassificationIdTypes | null | undefined,
+  className: string | null | undefined,
+  classLevels: IRaceClassLevelProps[],
+  eventClassifications: IRaceEventClassificationProps[] | null | undefined
+): number | null => {
+  let classLevel = GetClassLevel(classLevels, GetClassShortName(className));
+  const lowerFinalClassType = GetLowerFinalClassTypeShortName(className);
+  if (lowerFinalClassType && eventClassificationId === lowerFinalEventClassificationId) {
+    classLevel = {
+      classShortName: classLevel?.classShortName ?? className ?? '',
+      age: classLevel?.age ?? 21,
+      difficulty: classLevel?.difficulty ?? difficulties.black,
+      classTypeShortName: lowerFinalClassType
+    };
+  }
+  return GetClassClassificationId(eventClassificationId, classLevel, eventClassifications);
+};
+
+/**
+ * Deviant event classification for a class in a championship:
+ * - Lower finals (B, C, ...) get "SM(b-final)".
+ * - Classes that aren't championship classes, i.e. open courses (e.g. "Blå 3,0", "Öppen 5"), inskolning,
+ *   motion and short classes, get "Nationell tävling".
+ */
+export const GetDeviantEventClassificationIdForClass = (
+  eventClassificationId: EventClassificationIdTypes | null | undefined,
+  className: string | null | undefined,
+  classLevels: IRaceClassLevelProps[]
+): EventClassificationIdTypes | null => {
+  if (!eventClassificationId || !championshipEventClassificationIds.includes(eventClassificationId)) return null;
+  if (GetLowerFinalClassTypeShortName(className)) return lowerFinalEventClassificationId;
+  const classLevel = GetClassLevel(classLevels, GetClassShortName(className));
+  return classLevel && nonChampionshipClassTypeShortNames.includes(classLevel.classTypeShortName)
+    ? nonChampionshipEventClassificationId
+    : null;
 };
 
 export const GetAward = (
@@ -691,11 +811,11 @@ export const GetAward = (
 };
 
 export const CalculateAllAwards = (raceClubs: IRaceClubs, raceEvent: IRaceEvent) => {
-  const raceEventClassification = raceClubs.eventClassifications.find(
-    ec => ec.eventClassificationId === raceEvent.eventClassificationId
-  );
-  if (raceEventClassification)
-    raceEvent.results?.forEach(result => {
+  raceEvent.results?.forEach(result => {
+    const raceEventClassification = raceClubs.eventClassifications.find(
+      ec => ec.eventClassificationId === (result.deviantEventClassificationId ?? raceEvent.eventClassificationId)
+    );
+    if (raceEventClassification) {
       const competitor = raceClubs.selectedClub?.competitorById(result.competitorId);
       const age = competitor && raceEvent.raceDate ? GetAge(competitor.birthDay, raceEvent.raceDate) : 21;
 
@@ -710,7 +830,8 @@ export const CalculateAllAwards = (raceClubs: IRaceClubs, raceEvent: IRaceEvent)
             )
           : null
       );
-    });
+    }
+  });
 };
 
 export const CalculateAllClassClassificationId = (raceClubs: IRaceClubs, raceEvent: IRaceEvent) => {
@@ -719,14 +840,19 @@ export const CalculateAllClassClassificationId = (raceClubs: IRaceClubs, raceEve
   );
   if (raceEventClassification)
     raceEvent.results?.forEach(result => {
-      const shortClassName = GetClassShortName(result.className);
-      const classLevel = GetClassLevel(raceClubs.classLevels, shortClassName);
+      const deviantEventClassificationId =
+        result.deviantEventClassificationId ??
+        GetDeviantEventClassificationIdForClass(
+          raceEventClassification.eventClassificationId,
+          result.className,
+          raceClubs.classLevels
+        );
       result.setValues({
-        classClassificationId: GetClassClassificationId(
-          result.deviantEventClassificationId
-            ? (result.deviantEventClassificationId as EventClassificationIdTypes)
-            : raceEventClassification.eventClassificationId,
-          classLevel,
+        deviantEventClassificationId,
+        classClassificationId: GetClassClassificationIdForClass(
+          deviantEventClassificationId ?? raceEventClassification.eventClassificationId,
+          result.className,
+          raceClubs.classLevels,
           raceClubs.eventClassifications
         )
       });
@@ -889,30 +1015,26 @@ export const GetSplitTimes = (
         pr.Result.SplitTime.filter(st => st.Time).length > 0;
       return ok && !didNotStart && !misPunch && pr.Person?.PersonId && hasSplitTimes;
     })
-    .map(
-      (pr): ISplitTimes => ({
-        personId: pr.Person.PersonId,
-        splitTimes: (pr.Result?.SplitTime && Array.isArray(pr.Result?.SplitTime)
-          ? pr.Result.SplitTime
-          : ([] as IEventorSplitTime[])
-        )
-          .filter(st => st.Time)
-          .map((st): { controlCode: string; sequence: number; time: number } => ({
-            controlCode: st.ControlCode,
-            sequence: parseInt(st['@attributes'].sequence),
-            time: ConvertTimeToSeconds(st.Time)
-          }))
-          .filter((st, i, stArray) => i === 0 || st.controlCode !== stArray[i - 1].controlCode)
-          .map(
-            (st, i, stArray): ISplitTime => ({
-              controlCode: `${i === 0 ? 'S' : stArray[i - 1].controlCode}-${st.controlCode}`,
-              controlOrder: st.sequence,
-              time: i === 0 ? st.time : st.time - stArray[i - 1].time
-            })
-          )
-          .sort((a, b) => (a.controlCode > b.controlCode ? 1 : b.controlCode > a.controlCode ? -1 : 0))
-      })
-    );
+    .map((pr): ISplitTimes => ({
+      personId: pr.Person.PersonId,
+      splitTimes: (pr.Result?.SplitTime && Array.isArray(pr.Result?.SplitTime)
+        ? pr.Result.SplitTime
+        : ([] as IEventorSplitTime[])
+      )
+        .filter(st => st.Time)
+        .map((st): { controlCode: string; sequence: number; time: number } => ({
+          controlCode: st.ControlCode,
+          sequence: parseInt(st['@attributes'].sequence),
+          time: ConvertTimeToSeconds(st.Time)
+        }))
+        .filter((st, i, stArray) => i === 0 || st.controlCode !== stArray[i - 1].controlCode)
+        .map((st, i, stArray): ISplitTime => ({
+          controlCode: `${i === 0 ? 'S' : stArray[i - 1].controlCode}-${st.controlCode}`,
+          controlOrder: st.sequence,
+          time: i === 0 ? st.time : st.time - stArray[i - 1].time
+        }))
+        .sort((a, b) => (a.controlCode > b.controlCode ? 1 : b.controlCode > a.controlCode ? -1 : 0))
+    }));
   return { splitTimes, ...GetBestSplitTimes(splitTimes) };
 };
 
@@ -927,27 +1049,23 @@ export const GetIOFSplitTimes = (
       const hasSplitTimes = Array.isArray(pr.Result?.SplitTime) && pr.Result?.SplitTime.filter(st => st.Time).length;
       return ok && !didNotStart && !misPunch && pr.Person?.Id?.length && hasSplitTimes;
     })
-    .map(
-      (pr): ISplitTimes => ({
-        personId: pr.Person.Id!.find(() => true) ?? '',
-        splitTimes: (pr.Result?.SplitTime && Array.isArray(pr.Result?.SplitTime) ? pr.Result.SplitTime : [])
-          .filter(st => st.Time)
-          .map((st, idx): { controlCode: string; sequence: number; time: number } => ({
-            controlCode: st.ControlCode,
-            sequence: idx + 1,
-            time: st.Time ?? 0
-          }))
-          .filter((st, i, stArray) => i === 0 || st.controlCode !== stArray[i - 1].controlCode)
-          .map(
-            (st, i, stArray): ISplitTime => ({
-              controlCode: `${i === 0 ? 'S' : stArray[i - 1].controlCode}-${st.controlCode}`,
-              controlOrder: st.sequence,
-              time: i === 0 ? st.time : st.time - stArray[i - 1].time
-            })
-          )
-          .sort((a, b) => (a.controlCode > b.controlCode ? 1 : b.controlCode > a.controlCode ? -1 : 0))
-      })
-    );
+    .map((pr): ISplitTimes => ({
+      personId: pr.Person.Id!.find(() => true) ?? '',
+      splitTimes: (pr.Result?.SplitTime && Array.isArray(pr.Result?.SplitTime) ? pr.Result.SplitTime : [])
+        .filter(st => st.Time)
+        .map((st, idx): { controlCode: string; sequence: number; time: number } => ({
+          controlCode: st.ControlCode,
+          sequence: idx + 1,
+          time: st.Time ?? 0
+        }))
+        .filter((st, i, stArray) => i === 0 || st.controlCode !== stArray[i - 1].controlCode)
+        .map((st, i, stArray): ISplitTime => ({
+          controlCode: `${i === 0 ? 'S' : stArray[i - 1].controlCode}-${st.controlCode}`,
+          controlOrder: st.sequence,
+          time: i === 0 ? st.time : st.time - stArray[i - 1].time
+        }))
+        .sort((a, b) => (a.controlCode > b.controlCode ? 1 : b.controlCode > a.controlCode ? -1 : 0))
+    }));
   return { splitTimes, ...GetBestSplitTimes(splitTimes) };
 };
 

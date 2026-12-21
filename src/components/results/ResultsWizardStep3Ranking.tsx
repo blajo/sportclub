@@ -1,4 +1,4 @@
-import { Alert, Col, Form, InputNumber, Row } from 'antd';
+import { Alert, Col, Form, InputNumber, Row, Select } from 'antd';
 import { observer } from 'mobx-react';
 import { useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -7,9 +7,11 @@ import { errorRequiredField } from '../../utils/formHelper';
 import { useMobxStore } from '../../utils/mobxStore';
 import { lightConditions } from '../../utils/resultConstants';
 import { useResultWizardStore } from '../../utils/resultWizardStore';
+import { FormatRankingPoints, ISverigelistanOption } from '../../utils/sverigelistanHelper';
 import FormItem from '../formItems/FormItem';
 import { FormSelect } from '../formItems/FormSelect';
 import InputTime from '../formItems/InputTime';
+import SverigelistanRanking from './SverigelistanRanking';
 
 const areaResultOptions = [
   { timePerKilometer: '00:03:45.000', description: 'Sprint' },
@@ -46,6 +48,20 @@ const ResultWizardStep3Ranking = observer(({ saving, onValidate }: IResultWizard
   const { raceWizardModel } = useResultWizardStore();
   const [form] = Form.useForm<IRaceEventProps & { areaTime?: string; winnerTime?: string }>();
   const formId = useMemo(() => 'resultsWizardFormStep3Ranking' + Math.floor(Math.random() * 1000000000000000), []);
+  // The winners of the ranking classes, and of all the other classes (e.g. the classes of a race abroad)
+  const winnerOptionGroups = [
+    { label: t('results.WinnerTimeRankingClasses'), options: raceWizardModel.raceWinnerResultOptions },
+    { label: t('results.WinnerTimeOtherClasses'), options: raceWizardModel.otherRaceWinnerResultOptions }
+  ]
+    .filter(group => group.options.length > 0)
+    .map(group => ({
+      label: group.label,
+      options: group.options.map(option => ({
+        value: option.code,
+        label: option.description,
+        disabled: option.disabled
+      }))
+    }));
 
   useEffect(() => {
     if (
@@ -89,7 +105,9 @@ const ResultWizardStep3Ranking = observer(({ saving, onValidate }: IResultWizard
     raceWizardModel.raceEvent &&
     raceWizardModel.raceEvent.sportCode !== 'INOL' &&
     raceWizardModel.raceEvent.sportCode !== 'PREO' ? (
+    // On a phone the fields wrap, one per row
     <Form
+      className="responsive-form-fields"
       form={form}
       id={formId}
       layout="vertical"
@@ -129,15 +147,33 @@ const ResultWizardStep3Ranking = observer(({ saving, onValidate }: IResultWizard
               type="info"
             />
           )}
+          <SverigelistanRanking
+            onChoose={(option: ISverigelistanOption) => {
+              raceWizardModel.raceEvent?.setStringValueOrNull('rankingBasetimePerKilometer', option.timePerKilometer);
+              raceWizardModel.raceEvent?.setNumberValueOrNull('rankingBasepoint', option.points);
+              raceWizardModel.raceEvent?.setStringValueOrNull(
+                'rankingBaseDescription',
+                `${option.timePerKilometer}, ${option.className}, ${option.personName}, ${t('results.Sverigelistan')} ${FormatRankingPoints(option.points)}`
+              );
+              form?.setFieldsValue({
+                winnerTime: undefined,
+                areaTime: undefined,
+                rankingBasetimePerKilometer: option.timePerKilometer,
+                rankingBasepoint: option.points
+              });
+              onValidate(!!raceWizardModel.raceEvent?.validRanking);
+            }}
+          />
           <Row gutter={8}>
-            {raceWizardModel.raceWinnerResultOptions.length ? (
-              <Col span={12}>
+            {winnerOptionGroups.length ? (
+              <Col xs={24} sm={24} md={12}>
                 <FormItem name="winnerTime" label={t('results.WinnerTime')}>
-                  <FormSelect
-                    popupMatchSelectWidth={false}
+                  <Select
                     allowClear={true}
-                    options={raceWizardModel.raceWinnerResultOptions}
-                    onChange={code => {
+                    showSearch={{ optionFilterProp: 'label' }}
+                    options={winnerOptionGroups}
+                    onChange={(code?: string) => {
+                      if (!code) return;
                       const raceWinnerResult = JSON.parse(code);
                       raceWizardModel.raceEvent?.setStringValueOrNull(
                         'rankingBasetimePerKilometer',
@@ -146,7 +182,9 @@ const ResultWizardStep3Ranking = observer(({ saving, onValidate }: IResultWizard
                       raceWizardModel.raceEvent?.setNumberValueOrNull('rankingBasepoint', undefined);
                       raceWizardModel.raceEvent?.setStringValueOrNull(
                         'rankingBaseDescription',
-                        `${raceWinnerResult.timePerKilometer}, ${raceWinnerResult.className}, ${raceWinnerResult.personName}`
+                        [raceWinnerResult.timePerKilometer, raceWinnerResult.className, raceWinnerResult.personName]
+                          .filter(part => part)
+                          .join(', ')
                       );
                       form?.setFieldsValue({
                         areaTime: undefined,
@@ -160,10 +198,9 @@ const ResultWizardStep3Ranking = observer(({ saving, onValidate }: IResultWizard
               </Col>
             ) : null}
             {raceWizardModel.raceEvent.sportCode === 'OL' ? (
-              <Col span={12}>
+              <Col xs={24} sm={24} md={12}>
                 <FormItem name="areaTime" label={t('results.Area')}>
                   <FormSelect
-                    popupMatchSelectWidth={false}
                     allowClear={true}
                     options={
                       raceWizardModel.raceEvent.raceLightCondition === lightConditions.night
@@ -196,7 +233,7 @@ const ResultWizardStep3Ranking = observer(({ saving, onValidate }: IResultWizard
         </>
       ) : null}
       <Row gutter={8}>
-        <Col span={6}>
+        <Col xs={24} sm={12} md={6}>
           <FormItem
             name="rankingBasetimePerKilometer"
             label={t('results.TimePerKilometer')}
@@ -219,7 +256,7 @@ const ResultWizardStep3Ranking = observer(({ saving, onValidate }: IResultWizard
             />
           </FormItem>
         </Col>
-        <Col span={6}>
+        <Col xs={24} sm={12} md={6}>
           <FormItem
             name="rankingBasepoint"
             label={t('results.Ranking')}

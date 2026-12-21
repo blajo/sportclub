@@ -11,6 +11,7 @@ import FadeOutItem from '../fadeOutItem/FadeOutItem';
 import MaterialIcon from '../materialIcon/MaterialIcon';
 import NewsEdit from './NewsEdit';
 import NewsImages from './NewsImages';
+import SimpleHtmlText from '../simpleHtml/SimpleHtmlText';
 
 interface IBannerHolderProps {
   'has-image': boolean;
@@ -142,13 +143,21 @@ const BannerItem = observer(({ ref, newsObject }: IBannerItemProps) => {
           {Image ? Image : <NewsHeader>{newsObject.header}</NewsHeader>}
         </BannerHolder>
       }
-      modalContent={
-        <ContentHolder>
+      modalTitle={
+        <>
           {Header}
           <NewsTime>{newsObject.modificationDate}</NewsTime>
+        </>
+      }
+      modalContent={
+        <ContentHolder>
           {ImagesBig}
-          <NewsIntroduction>{newsObject.introduction}</NewsIntroduction>
-          <NewsText>{newsObject.text}</NewsText>
+          <NewsIntroduction>
+            <SimpleHtmlText text={newsObject.introduction} />
+          </NewsIntroduction>
+          <NewsText>
+            <SimpleHtmlText text={newsObject.text} />
+          </NewsText>
           <NewsBy>{newsObject.modifiedBy}</NewsBy>
         </ContentHolder>
       }
@@ -160,9 +169,7 @@ const BannerItem = observer(({ ref, newsObject }: IBannerItemProps) => {
         PostJsonData(
           newsModule.deleteUrl,
           {
-            iNewsID: newsObject.id,
-            username: sessionModel.username,
-            password: sessionModel.password
+            iNewsID: newsObject.id
           },
           true,
           sessionModel.authorizationHeader

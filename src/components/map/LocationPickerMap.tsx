@@ -50,7 +50,9 @@ const LocationPickerMap = ({ longitude, latitude, onChange, center, zoom = 9 }: 
   const sourceRef = useRef<VectorSource | null>(null);
   // Keep latest onChange without re-creating the map.
   const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  }, [onChange]);
 
   const hasInitialPoint = longitude != null && latitude != null;
 

@@ -39,9 +39,7 @@ export const useResultsSubMenus = () => {
       saveUrl,
       {
         iType: 'COMPETITOR_REGRET_RENOUNCE',
-        iCompetitorId: oldCompetitor?.competitorId,
-        username: sessionModel.username,
-        password: sessionModel.password
+        iCompetitorId: oldCompetitor?.competitorId
       },
       true,
       sessionModel.authorizationHeader
@@ -58,7 +56,7 @@ export const useResultsSubMenus = () => {
 
   useEffect(() => {
     const url = resultsModule?.queryUrl;
-    if (!url || !sessionModel.loggedIn || !sessionModel.eventorPersonId) return;
+    if (!url || !sessionModel.loggedIn || (!sessionModel.eventorPersonId && !sessionModel.competitorId)) return;
 
     PostJsonData<IRaceClubsProps>(
       url,
@@ -72,7 +70,12 @@ export const useResultsSubMenus = () => {
         if (clubsJson) {
           clubModel.setRaceClubs(clubsJson);
           if (clubModel.raceClubs?.selectedClub) {
-            setCompetitor(clubModel.raceClubs.selectedClub.competitorByEventorId(sessionModel.eventorPersonId!));
+            // An administrator can link the user to a competitor, also without Eventor
+            setCompetitor(
+              sessionModel.competitorId
+                ? clubModel.raceClubs.selectedClub.competitorById(sessionModel.competitorId)
+                : clubModel.raceClubs.selectedClub.competitorByEventorId(sessionModel.eventorPersonId!)
+            );
           }
         }
         setLoadingCompetitor(false);
@@ -85,6 +88,7 @@ export const useResultsSubMenus = () => {
     clubModel,
     resultsModule?.queryUrl,
     sessionModel.authorizationHeader,
+    sessionModel.competitorId,
     sessionModel.eventorPersonId,
     sessionModel.loggedIn
   ]);
@@ -137,45 +141,50 @@ export const useResultsSubMenus = () => {
         true,
         1,
         !sessionModel.loggedIn
-      ),
-      getMenuItem(
-        'menuItem#resultsAdd',
-        'plus',
-        t('results.Add'),
-        () => {
-          globalStateModel.setRightMenuVisible(false);
-          globalStateModel.setDashboard(navigate, '/results/import');
-        },
-        true,
-        1,
-        !resultsModule?.addUrl || !sessionModel.loggedIn || !sessionModel.isAdmin
-      ),
-      getMenuItem(
-        'menuItem#resultsInvoiceVerifier',
-        <AuditOutlined style={{ verticalAlign: 'middle', fontSize: 18 }} />,
-        t('results.InvoiceVerifier'),
-        () => {
-          globalStateModel.setRightMenuVisible(false);
-          globalStateModel.setDashboard(navigate, '/results/verifyinvoice');
-        },
-        true,
-        1,
-        !resultsModule?.addUrl || !sessionModel.loggedIn || !sessionModel.isAdmin
-      ),
-      getMenuItem(
-        'menuItem#resultsFees',
-        'euro',
-        t('results.Invoices'),
-        () => {
-          globalStateModel.setRightMenuVisible(false);
-          globalStateModel.setDashboard(navigate, '/results/fees');
-        },
-        true,
-        1,
-        !sessionModel.loggedIn
-      ),
+      )
+    ],
+    // Under "My pages", only the items the user has the authority to use
+    resultsEconomyMenuItems: [
+      !!resultsModule?.addUrl && sessionModel.loggedIn && sessionModel.isAdmin
+        ? getMenuItem(
+            'menuItem#resultsInvoiceVerifier',
+            <AuditOutlined style={{ verticalAlign: 'middle', fontSize: 18 }} />,
+            t('results.InvoiceVerifier'),
+            () => {
+              globalStateModel.setRightMenuVisible(false);
+              globalStateModel.setDashboard(navigate, '/results/verifyinvoice');
+            },
+            true
+          )
+        : null,
+      sessionModel.loggedIn && (sessionModel.isAdmin || sessionModel.isEconomy)
+        ? getMenuItem(
+            'menuItem#resultsFees',
+            'euro',
+            t('results.Invoices'),
+            () => {
+              globalStateModel.setRightMenuVisible(false);
+              globalStateModel.setDashboard(navigate, '/results/fees');
+            },
+            true
+          )
+        : null
+    ].filter(item => item !== null),
+    resultsMyPagesMenuItems: [
+      !!resultsModule?.addUrl && sessionModel.loggedIn && sessionModel.isAdmin
+        ? getMenuItem(
+            'menuItem#resultsAdd',
+            'plus',
+            t('results.Add'),
+            () => {
+              globalStateModel.setRightMenuVisible(false);
+              globalStateModel.setDashboard(navigate, '/results/import');
+            },
+            true
+          )
+        : null,
       sessionModel.loggedIn &&
-      sessionModel.eventorPersonId &&
+      (sessionModel.eventorPersonId || sessionModel.competitorId) &&
       (loadingCompetitor || (competitor && !competitor.excludeResults))
         ? getMenuItem(
             'menuItem#resultsRenounce',
@@ -190,7 +199,10 @@ export const useResultsSubMenus = () => {
             loadingCompetitor
           )
         : null,
-      sessionModel.loggedIn && sessionModel.eventorPersonId && competitor && competitor.excludeResults
+      sessionModel.loggedIn &&
+      (sessionModel.eventorPersonId || sessionModel.competitorId) &&
+      competitor &&
+      competitor.excludeResults
         ? getMenuItem(
             'menuItem#resultsRegretRenounce',
             'smile',
