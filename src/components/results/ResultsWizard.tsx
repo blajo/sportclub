@@ -1,5 +1,5 @@
 import { LeftOutlined, PlusOutlined, RightOutlined } from '@ant-design/icons';
-import { Button, Modal, ModalFuncProps, Popconfirm, Space, Spin, Steps, Switch, Typography, message } from 'antd';
+import { Button, Modal, ModalFuncProps, Popconfirm, Space, Spin, Switch, Typography, message } from 'antd';
 import { toJS } from 'mobx';
 import { observer } from 'mobx-react';
 import { MouseEventHandler, useCallback, useEffect, useRef, useState } from 'react';
@@ -28,23 +28,21 @@ import {
   GetRanking
 } from '../../utils/resultHelper';
 import { ResultWizardStoreProvider } from '../../utils/resultWizardStore';
-import { useSize } from '../../utils/useSize';
 import FullScreenWizard from '../styled/FullscreenWizard';
 import { SpinnerDiv, StyledIcon } from '../styled/styled';
-import { ConfirmOverwriteOrEdit } from './ConfirmOverwriteOrEditPromise';
+import { ConfirmEditMode } from './ConfirmEditModePromise';
 import EditResultIndividual, { IExtendedRaceResult } from './EditResultIndividual';
 import EditResultRelay, { IExtendedRaceTeamResult } from './EditResultRelay';
+import { useCupEventorImport } from '../cup/useCupEventorImport';
+import ResultsWizardCupRaces from './ResultsWizardCupRaces';
 import ResultWizardStep0Input from './ResultsWizardStep0Input';
 import ResultWizardStep1ChooseRace from './ResultsWizardStep1ChooseRace';
 import ResultWizardStep1ChooseRaceRerun from './ResultsWizardStep1ChooseRaceRerun';
 import ResultWizardStep2EditRace from './ResultsWizardStep2EditRace';
 import ResultWizardStep3Ranking from './ResultsWizardStep3Ranking';
 import { SelectEventorIdConfirmModal } from './SelectEventorIdConfirmModal';
+import WizardSteps from '../styled/WizardSteps';
 
-const StyledFullWidth = styled.div`
-  width: 100%;
-  padding-bottom: 8px;
-`;
 const StyledModalContent = styled.div``;
 
 const ResultsWizard = observer(() => {
@@ -53,11 +51,11 @@ const ResultsWizard = observer(() => {
   const raceWizardModel = useRef<IRaceWizard>(new RaceWizard(getLocalStorage()));
   const [wizardStep, setWizardStep] = useState(0);
   const [nextStepValid, setNextStepValid] = useState(true);
+  // The race in the edit step is loaded, the buttons for editing are hidden while loading or on errors
+  const [editRaceReady, setEditRaceReady] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [contentOffsetHeight, setContentOffsetHeight] = useState(0);
-  const stepsRef = useRef<HTMLDivElement>(null);
-  const { height: stepsHeight } = useSize(stepsRef, false, true, 'offset');
   const [ctrlAltDown, setCtrlAltDown] = useState(false);
   const [autoUpdateResultWithSameClass, setAutoUpdateResultWithSameClass] = useState(true);
   const navigate = useNavigate();
@@ -77,14 +75,17 @@ const ResultsWizard = observer(() => {
         raceWizardModel.current.selectedEventId &&
         raceWizardModel.current.selectedEventId > 0
       ) {
-        ConfirmOverwriteOrEdit(t, modal).then((overwrite: boolean) => {
-          raceWizardModel.current.setBooleanValue('overwrite', overwrite);
+        ConfirmEditMode(t, modal).then(mode => {
+          if (!mode) return;
+          raceWizardModel.current.setBooleanValue('overwrite', mode === 'overwrite');
+          raceWizardModel.current.setBooleanValue('autoComplete', mode === 'autoComplete');
           setNextStepValid(false);
           setWizardStep(nextStep);
         });
         return;
       } else if (nextStep === 2) {
         raceWizardModel.current.setBooleanValue('overwrite', raceWizardModel.current.eventExistInEventor);
+        raceWizardModel.current.setBooleanValue('autoComplete', false);
       }
       setNextStepValid(false);
       setWizardStep(nextStep);
@@ -93,7 +94,8 @@ const ResultsWizard = observer(() => {
   );
 
   const prev = useCallback(() => {
-    const nextStep = wizardStep - 1;
+    // The rerun of the races (-100, Ctrl+Alt) is started from the first step
+    const nextStep = wizardStep < 0 ? 0 : wizardStep - 1;
     if (nextStep === 1) {
       raceWizardModel.current.setRaceEvent(null);
       raceWizardModel.current.setNumberValueOrNull('selectedEventId', null);
@@ -121,6 +123,8 @@ const ResultsWizard = observer(() => {
   const onClose = useCallback(() => {
     globalStateModel.setDashboard(navigate, '/');
   }, [globalStateModel, navigate]);
+
+  const importCupResultsFromEventor = useCupEventorImport();
 
   const save = useCallback(
     (shouldClose = true, onSuccess?: (event?: IRaceEventProps) => void) => {
@@ -256,13 +260,33 @@ const ResultsWizard = observer(() => {
         {
           ...snapshot,
           iType: 'EVENT',
-          username: sessionModel.username,
-          password: sessionModel.password
+          iCupRaceIds: raceWizardModel.current.cupRaceIds ? [...raceWizardModel.current.cupRaceIds] : undefined
         },
         true,
         sessionModel.authorizationHeader
       )
-        .then(event => {
+        .then(async event => {
+          // Cups with all participants: the participants from other clubs are fetched from Eventor
+          // and saved only in the cup, the club members were saved from the result above
+          const wizard = raceWizardModel.current;
+          const linkedIds =
+            wizard.cupRaceIds ?? (wizard.cupRacesForEvent ?? []).filter(r => r.linked).map(r => r.cupRaceId);
+          const eventorId = event?.eventorId ?? snapshot.eventorId;
+          const allParticipantRaces = (wizard.cupRacesForEvent ?? []).filter(
+            r => linkedIds.includes(r.cupRaceId) && r.participants === 'ALL'
+          );
+          if (eventorId && allParticipantRaces.length) {
+            await importCupResultsFromEventor(
+              allParticipantRaces.map(r => ({
+                cupRaceId: r.cupRaceId,
+                eventorId,
+                eventorRaceId: event?.eventorRaceId ?? snapshot.eventorRaceId ?? null,
+                useTotalResult: r.useTotalResult,
+                categories: r.categories,
+                seasonYear: r.seasonYear
+              }))
+            );
+          }
           setSaving(false);
           onSuccess?.(event);
           if (shouldClose) onClose();
@@ -275,10 +299,9 @@ const ResultsWizard = observer(() => {
     [
       clubModel.modules,
       clubModel.raceClubs?.eventClassifications,
+      importCupResultsFromEventor,
       onClose,
-      sessionModel.authorizationHeader,
-      sessionModel.password,
-      sessionModel.username
+      sessionModel.authorizationHeader
     ]
   );
 
@@ -361,7 +384,7 @@ const ResultsWizard = observer(() => {
       <FullScreenWizard
         title={t('results.Add')}
         footer={[
-          wizardStep === 2 ? (
+          wizardStep === 2 && editRaceReady ? (
             <Space>
               <Switch checked={autoUpdateResultWithSameClass} onChange={setAutoUpdateResultWithSameClass} />
               <Typography.Text onClick={() => setAutoUpdateResultWithSameClass(oldValue => !oldValue)}>
@@ -369,7 +392,7 @@ const ResultsWizard = observer(() => {
               </Typography.Text>
             </Space>
           ) : null,
-          wizardStep === 2 ? (
+          wizardStep === 2 && editRaceReady ? (
             <Popconfirm
               title={t('common.Confirm')}
               okText={t('common.Yes')}
@@ -387,7 +410,7 @@ const ResultsWizard = observer(() => {
               {t('common.Previous')}
             </Button>
           ),
-          wizardStep === 2 ? (
+          wizardStep === 2 && editRaceReady ? (
             <Button
               onClick={() => {
                 const resultObject: IExtendedRaceResult = {
@@ -523,20 +546,24 @@ const ResultsWizard = observer(() => {
               <RightOutlined />
             </Button>
           ) : null,
-          <Button
-            key={wizardStep === 0 && ctrlAltDown ? 'recalculateButton' : wizardStep === 3 ? 'saveButton' : 'nextButton'}
-            type="primary"
-            disabled={!loaded || !nextStepValid}
-            loading={saving}
-            onClick={e => (wizardStep === 3 ? save(true) : next(e))}
-          >
-            {wizardStep === 0 && ctrlAltDown
-              ? t('common.Recalculate')
-              : wizardStep === 3
-                ? t('common.Save')
-                : t('common.Next')}
-            {wizardStep === 3 ? null : <RightOutlined />}
-          </Button>,
+          wizardStep === 2 && !editRaceReady ? null : (
+            <Button
+              key={
+                wizardStep === 0 && ctrlAltDown ? 'recalculateButton' : wizardStep === 3 ? 'saveButton' : 'nextButton'
+              }
+              type="primary"
+              disabled={!loaded || !nextStepValid}
+              loading={saving}
+              onClick={e => (wizardStep === 3 ? save(true) : next(e))}
+            >
+              {wizardStep === 0 && ctrlAltDown
+                ? t('common.Recalculate')
+                : wizardStep === 3
+                  ? t('common.Save')
+                  : t('common.Next')}
+              {wizardStep === 3 ? null : <RightOutlined />}
+            </Button>
+          ),
           wizardStep >= 2 ? (
             <Popconfirm
               title={t('common.Confirm')}
@@ -552,24 +579,25 @@ const ResultsWizard = observer(() => {
             </Button>
           )
         ].filter(component => !!component)}
+        // The steps stay at the top, only the content between them and the buttons scrolls
+        steps={
+          <WizardSteps
+            current={wizardStep}
+            items={[
+              { title: t('results.Step0Input') },
+              { title: t('results.Step1ChooseRace') },
+              { title: t('results.Step2EditRace') },
+              { title: t('results.Step3Ranking') }
+            ]}
+          />
+        }
         onContentOffsetHeight={setContentOffsetHeight}
       >
         <StyledModalContent>
-          <StyledFullWidth ref={stepsRef}>
-            <Steps
-              current={wizardStep}
-              items={[
-                { title: t('results.Step0Input') },
-                { title: t('results.Step1ChooseRace') },
-                { title: t('results.Step2EditRace') },
-                { title: t('results.Step3Ranking') }
-              ]}
-            />
-          </StyledFullWidth>
           {wizardStep === 0 ? <ResultWizardStep0Input /> : null}
           {wizardStep >= 1 && raceWizardModel.current.existInEventor ? (
             <ResultWizardStep1ChooseRace
-              height={Math.max(128, contentOffsetHeight - (stepsHeight ?? 32))}
+              height={Math.max(128, contentOffsetHeight)}
               visible={wizardStep === 1}
               onValidate={onValidate}
               onFailed={prev}
@@ -580,13 +608,15 @@ const ResultsWizard = observer(() => {
           ) : null}
           {wizardStep >= 2 ? (
             <ResultWizardStep2EditRace
-              height={Math.max(276, contentOffsetHeight - (stepsHeight ?? 32))}
+              height={Math.max(276, contentOffsetHeight)}
               autoUpdateResultWithSameClass={autoUpdateResultWithSameClass}
               visible={wizardStep === 2}
               onValidate={onValidate}
               onFailed={prev}
+              onReadyChange={setEditRaceReady}
             />
           ) : null}
+          {wizardStep === 3 && !saving ? <ResultsWizardCupRaces /> : null}
           {wizardStep === 3 ? <ResultWizardStep3Ranking saving={saving} onValidate={onValidate} /> : null}
           {!loaded ? (
             <SpinnerDiv>

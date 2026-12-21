@@ -8,6 +8,7 @@ import {
   EditOutlined,
   EuroOutlined,
   FileSyncOutlined,
+  FlagOutlined,
   FrownOutlined,
   GlobalOutlined,
   HomeOutlined,
@@ -71,7 +72,8 @@ export type MaterialIconsType =
   | 'StarsIcon'
   | 'EventorIcon'
   | 'EventMapIcon'
-  | 'MapFilesIcon';
+  | 'MapFilesIcon'
+  | 'CupIcon';
 
 interface IMaterialIconProps {
   icon: MaterialIconsType | React.ReactElement;
@@ -138,6 +140,8 @@ const MaterialIcon = ({ icon, fontSize, marginRight }: IMaterialIconProps) => {
       return <TrophyOutlined style={{ verticalAlign: 'middle', fontSize: fontSize }} />;
     case 'StarsIcon':
       return <StarOutlined style={{ verticalAlign: 'middle', fontSize: fontSize }} />;
+    case 'CupIcon':
+      return <FlagOutlined style={{ verticalAlign: 'middle', fontSize: fontSize }} />;
     case 'loading':
       return <LoadingOutlined style={{ verticalAlign: 'middle', fontSize: fontSize }} />;
     case 'EventorIcon':

@@ -67,9 +67,6 @@ const WeekColText = styled.p`
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%) rotate(-90deg);
-  -webkit-transform: translate(-50%, -50%) rotate(-90deg);
-  -moz-transform: translate(-50%, -50%) rotate(-90deg);
-  -o-transform: translate(-50%, -50%) rotate(-90deg);
 `;
 
 const DayContainerCol = styled(Col)`
@@ -165,24 +162,22 @@ const MonthlyCalendar = observer(() => {
         setDomains(domainsJson);
         setActivities([
           ...activitiesJson,
-          ...eventsJson.map(
-            (event): ICalendarActivity => ({
-              isEvent: true,
-              activityId: `event#${event.calendarEventId}`,
-              date: event.date,
-              time: event.time === '00:00' ? '' : event.time,
-              header: event.organiserName,
-              place: event.name,
-              url: `https://eventor.orientering.se/Events/Show/${event.eventorId}`,
-              latitude: event.latitude,
-              longitude: event.longitude,
-              activityDurationMinutes: 0,
-              description: event.name,
-              groupId: 0,
-              repeatingGid: null,
-              repeatingModified: false
-            })
-          )
+          ...eventsJson.map((event): ICalendarActivity => ({
+            isEvent: true,
+            activityId: `event#${event.calendarEventId}`,
+            date: event.date,
+            time: event.time === '00:00' ? '' : event.time,
+            header: event.organiserName,
+            place: event.name,
+            url: `https://eventor.orientering.se/Events/Show/${event.eventorId}`,
+            latitude: event.latitude,
+            longitude: event.longitude,
+            activityDurationMinutes: 0,
+            description: event.name,
+            groupId: 0,
+            repeatingGid: null,
+            repeatingModified: false
+          }))
         ]);
         setLoaded(true);
       })

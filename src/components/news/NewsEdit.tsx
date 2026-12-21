@@ -1,4 +1,4 @@
-import { DatePicker, Form, Input, message, Modal, Select, Switch } from 'antd';
+import { DatePicker, Form, Input, message, Select, Switch } from 'antd';
 import dayjs from 'dayjs';
 import { observer } from 'mobx-react';
 import { useCallback, useEffect, useState } from 'react';
@@ -10,18 +10,18 @@ import { fileAsBase64, getFileType } from '../../utils/fileHelper';
 import { dateFormat, errorRequiredField, hasErrors, IFile, maxByteSize } from '../../utils/formHelper';
 import { useMobxStore } from '../../utils/mobxStore';
 import { INewsEditRequest, INewsFileRequest } from '../../utils/requestInterfaces';
+import { useIsMobile } from '../../utils/useIsMobile';
 import FormItem from '../formItems/FormItem';
+import SimpleHtmlHelp from '../simpleHtml/SimpleHtmlHelp';
 import UploadDragger from '../formItems/UploadDragger';
+import { ScrollBodyModal } from '../styled/ScrollBodyModal';
 
 const { TextArea } = Input;
-const StyledModal = styled(Modal)`
-  &&& .ant-modal-body {
-    max-height: calc(100vh - 200px);
-    overflow-y: scroll;
-    overflow-x: hidden;
-  }
-`;
 const StyledModalContent = styled.div``;
+const StyledUploadContainer = styled.div`
+  margin-top: 16px;
+  margin-bottom: 8px;
+`;
 
 interface INewsEditForm extends Omit<INewsEditRequest, 'iFiles'> {
   iFiles: IFile[];
@@ -36,6 +36,7 @@ interface INewsEditProps {
 const NewsEdit = observer(({ newsObject, open, onClose, onChange }: INewsEditProps) => {
   const { t } = useTranslation();
   const { clubModel, sessionModel } = useMobxStore();
+  const isMobile = useIsMobile();
   const [form] = Form.useForm<INewsEditForm>();
   const [valid, setValid] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -81,9 +82,7 @@ const NewsEdit = observer(({ newsObject, open, onClose, onChange }: INewsEditPro
         const newsObjectResponse = await PostJsonData<INewsItemProps>(
           saveUrl,
           {
-            ...values,
-            username: sessionModel.username,
-            password: sessionModel.password
+            ...values
           },
           true,
           sessionModel.authorizationHeader
@@ -98,18 +97,11 @@ const NewsEdit = observer(({ newsObject, open, onClose, onChange }: INewsEditPro
         setSaving(false);
       }
     },
-    [
-      clubModel.modules,
-      onChange,
-      onClose,
-      sessionModel.authorizationHeader,
-      sessionModel.password,
-      sessionModel.username
-    ]
+    [clubModel.modules, onChange, onClose, sessionModel.authorizationHeader]
   );
 
   return (
-    <StyledModal
+    <ScrollBodyModal
       closable={false}
       maskClosable={false}
       title={t('news.Edit')}
@@ -118,8 +110,8 @@ const NewsEdit = observer(({ newsObject, open, onClose, onChange }: INewsEditPro
       okButtonProps={{ disabled: !valid, loading: saving }}
       cancelText={t('common.Cancel')}
       cancelButtonProps={{ loading: saving }}
-      style={{ top: 40 }}
-      width={800}
+      style={{ top: isMobile ? 8 : 40, paddingBottom: isMobile ? 8 : undefined }}
+      width="min(800px, calc(100% - 16px))"
       onOk={() => {
         form.validateFields().then(values => {
           onSave(values);
@@ -185,7 +177,12 @@ const NewsEdit = observer(({ newsObject, open, onClose, onChange }: INewsEditPro
           </FormItem>
           <FormItem
             name="iInledning"
-            label={t('news.Introduction')}
+            label={
+              <>
+                {t('news.Introduction')}
+                <SimpleHtmlHelp />
+              </>
+            }
             rules={[
               {
                 required: true,
@@ -195,7 +192,15 @@ const NewsEdit = observer(({ newsObject, open, onClose, onChange }: INewsEditPro
           >
             <TextArea autoSize={{ minRows: 1, maxRows: 4 }} />
           </FormItem>
-          <FormItem name="iTexten" label={t('news.Text')}>
+          <FormItem
+            name="iTexten"
+            label={
+              <>
+                {t('news.Text')}
+                <SimpleHtmlHelp />
+              </>
+            }
+          >
             <TextArea autoSize={{ minRows: 2, maxRows: 6 }} />
           </FormItem>
           <FormItem
@@ -212,13 +217,22 @@ const NewsEdit = observer(({ newsObject, open, onClose, onChange }: INewsEditPro
           >
             <DatePicker format={dateFormat} />
           </FormItem>
-          <UploadDragger form={form} fieldName="iFiles" maxByteSize={maxByteSize} multiple={true} />
+          <StyledUploadContainer>
+            <UploadDragger
+              form={form}
+              fieldName="iFiles"
+              maxByteSize={maxByteSize}
+              multiple={true}
+              label={t('news.Attachments')}
+              extra={t('news.AttachmentsInfo')}
+            />
+          </StyledUploadContainer>
           <FormItem name="iUpdateModificationDate" label={t('news.UpdateModificationDate')} valuePropName="checked">
             <Switch />
           </FormItem>
         </Form>
       </StyledModalContent>
-    </StyledModal>
+    </ScrollBodyModal>
   );
 });
 

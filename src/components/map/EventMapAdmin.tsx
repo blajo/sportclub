@@ -232,8 +232,6 @@ const EventMapAdmin = observer(() => {
         {
           events: rows,
           removedEventIds: [],
-          username: sessionModel.username,
-          password: sessionModel.password,
         },
         true,
         sessionModel.authorizationHeader
@@ -278,8 +276,6 @@ const EventMapAdmin = observer(() => {
           {
             events: [payload],
             removedEventIds: [],
-            username: sessionModel.username,
-            password: sessionModel.password,
           },
           true,
           sessionModel.authorizationHeader
@@ -308,8 +304,6 @@ const EventMapAdmin = observer(() => {
           {
             eventId: row.eventId,
             source: row.source,
-            username: sessionModel.username,
-            password: sessionModel.password,
           },
           true,
           sessionModel.authorizationHeader

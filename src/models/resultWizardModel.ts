@@ -1,5 +1,6 @@
 import dayjs from 'dayjs';
-import { action, computed, makeObservable, observable } from 'mobx';
+import { ICupRaceForEventProps } from './cupModel';
+import { actionBound, computed, makeObservable, observable } from 'mobx';
 import { IOption } from '../utils/formHelper';
 import { DifficultyTypes, PaymentModelTypes, difficulties, payments } from '../utils/resultConstants';
 import { ConvertSecondsWithFractionsToTime, GetSecondsWithFractionsPerKiloMeter } from '../utils/resultHelper';
@@ -32,6 +33,7 @@ export const getLocalStorage = (): IRaceWizardProps => {
         existInEventor: true,
         eventExistInEventor: false,
         overwrite: false,
+        autoComplete: false,
         queryForEventWithNoEntry: false,
         queryForCompetitorWithNoClub: false,
         selectedIsRelay: false,
@@ -56,6 +58,7 @@ export const getLocalStorage = (): IRaceWizardProps => {
       existInEventor: true,
       eventExistInEventor: false,
       overwrite: false,
+      autoComplete: false,
       queryForEventWithNoEntry: false,
       queryForCompetitorWithNoClub: false,
       selectedIsRelay: false,
@@ -75,6 +78,29 @@ export interface IWinnerResultProps {
   secondsPerKilometer?: number;
   timePerKilometer?: string;
 }
+
+const IsRankingDifficulty = (difficulty?: DifficultyTypes | null) =>
+  !!difficulty && [difficulties.purple, difficulties.blue, difficulties.black].includes(difficulty);
+
+/** A winner to choose the ranking by, it can only be chosen when the speed is known (the length of the course) */
+export interface IWinnerResultOption extends IOption {
+  disabled: boolean;
+}
+
+/** "00:04:35.123, H21E, Anna Andersson, 7,2 km", the winner time instead of the speed when the length is missing */
+export const WinnerResultOption = (wr: IWinnerResultProps): IWinnerResultOption => ({
+  code: JSON.stringify(wr),
+  description: [
+    wr.timePerKilometer,
+    wr.className,
+    wr.personName,
+    wr.lengthInMeter ? `${(wr.lengthInMeter / 1000).toFixed(1).replace('.', ',')} km` : undefined,
+    !wr.timePerKilometer ? wr.winnerTime : undefined
+  ]
+    .filter(part => part)
+    .join(', '),
+  disabled: !wr.timePerKilometer
+});
 
 export interface IWinnerResult extends IWinnerResultProps {
   setLengthInMeter: (value: number) => void;
@@ -103,9 +129,9 @@ class WinnerResult implements IWinnerResult {
       winnerTime: observable,
       secondsPerKilometer: observable,
       timePerKilometer: observable,
-      setLengthInMeter: action.bound,
-      setDifficulty: action.bound,
-      setWinnerTime: action.bound
+      setLengthInMeter: actionBound,
+      setDifficulty: actionBound,
+      setWinnerTime: actionBound
     });
   }
 
@@ -125,6 +151,8 @@ class WinnerResult implements IWinnerResult {
   }
 
   setWinnerTime(value: string) {
+    // Another time than the one of the winner, who won it is not known
+    if (value !== this.winnerTime) this.personName = '';
     this.winnerTime = value;
     this.secondsPerKilometer =
       this.winnerTime && this.lengthInMeter
@@ -143,6 +171,8 @@ export interface IRaceWizardProps {
   existInEventor: boolean;
   eventExistInEventor: boolean;
   overwrite: boolean;
+  /** The saved race is kept, the values it misses are taken from the result list and the missing times calculated again */
+  autoComplete: boolean;
   queryForEventWithNoEntry: boolean;
   queryForCompetitorWithNoClub: boolean;
   paymentModel: PaymentModelTypes;
@@ -153,6 +183,10 @@ export interface IRaceWizardProps {
   raceEvent?: IRaceEventProps;
   raceWinnerResults: IWinnerResultProps[];
   importedIds: { eventId: number; eventorRaceId?: number; prevEventId?: number }[];
+  /** The cup races the race is linked to, undefined = keep the links the race already has */
+  cupRaceIds?: number[];
+  /** The cup races the race can be linked to */
+  cupRacesForEvent?: ICupRaceForEventProps[];
 }
 
 export interface IRaceWizard extends Omit<IRaceWizardProps, 'raceEvent' | 'raceWinnerResults'> {
@@ -165,6 +199,7 @@ export interface IRaceWizard extends Omit<IRaceWizardProps, 'raceEvent' | 'raceW
       | 'existInEventor'
       | 'eventExistInEventor'
       | 'overwrite'
+      | 'autoComplete'
       | 'queryForEventWithNoEntry'
       | 'queryForCompetitorWithNoClub'
       | 'selectedIsRelay',
@@ -179,7 +214,11 @@ export interface IRaceWizard extends Omit<IRaceWizardProps, 'raceEvent' | 'raceW
   setRaceWinnerResults: (values: IWinnerResultProps[]) => void;
   addRaceWinnerResult: (value: Omit<IWinnerResultProps, 'secondsPerKilometer' | 'timePerKilometer'>) => void;
   addImportedRace: (event: IRaceEventProps, prevEventId: number | undefined) => void;
-  raceWinnerResultOptions: IOption[];
+  removeImportedRace: (eventId: number) => void;
+  setCupRaceIds: (cupRaceIds: number[] | undefined) => void;
+  setCupRacesForEvent: (cupRaces: ICupRaceForEventProps[] | undefined) => void;
+  raceWinnerResultOptions: IWinnerResultOption[];
+  otherRaceWinnerResultOptions: IWinnerResultOption[];
 }
 
 export class RaceWizard implements IRaceWizard {
@@ -189,6 +228,7 @@ export class RaceWizard implements IRaceWizard {
   existInEventor = false;
   eventExistInEventor = false;
   overwrite = false;
+  autoComplete = false;
   queryForEventWithNoEntry = false;
   queryForCompetitorWithNoClub = false;
   paymentModel: PaymentModelTypes = 0;
@@ -199,6 +239,8 @@ export class RaceWizard implements IRaceWizard {
   raceEvent?: IRaceEvent;
   raceWinnerResults: IWinnerResult[] = [];
   importedIds: { eventId: number; eventorRaceId?: number; prevEventId?: number }[] = [];
+  cupRaceIds?: number[];
+  cupRacesForEvent?: ICupRaceForEventProps[];
 
   constructor(options: Partial<IRaceWizardProps>) {
     if (options) Object.assign(this, options);
@@ -209,6 +251,7 @@ export class RaceWizard implements IRaceWizard {
       existInEventor: observable,
       eventExistInEventor: observable,
       overwrite: observable,
+      autoComplete: observable,
       queryForEventWithNoEntry: observable,
       queryForCompetitorWithNoClub: observable,
       selectedEventId: observable,
@@ -218,15 +261,21 @@ export class RaceWizard implements IRaceWizard {
       raceEvent: observable,
       raceWinnerResults: observable,
       importedIds: observable,
-      setStringValue: action.bound,
-      setBooleanValue: action.bound,
-      setNumberValue: action.bound,
-      setNumberValueOrNull: action.bound,
-      setRaceEvent: action.bound,
-      setRaceWinnerResults: action.bound,
-      addRaceWinnerResult: action.bound,
-      addImportedRace: action.bound,
-      raceWinnerResultOptions: computed
+      cupRaceIds: observable,
+      setCupRaceIds: actionBound,
+      cupRacesForEvent: observable,
+      setCupRacesForEvent: actionBound,
+      setStringValue: actionBound,
+      setBooleanValue: actionBound,
+      setNumberValue: actionBound,
+      setNumberValueOrNull: actionBound,
+      setRaceEvent: actionBound,
+      setRaceWinnerResults: actionBound,
+      addRaceWinnerResult: actionBound,
+      addImportedRace: actionBound,
+      removeImportedRace: actionBound,
+      raceWinnerResultOptions: computed,
+      otherRaceWinnerResultOptions: computed
     });
   }
 
@@ -241,6 +290,7 @@ export class RaceWizard implements IRaceWizard {
       | 'existInEventor'
       | 'eventExistInEventor'
       | 'overwrite'
+      | 'autoComplete'
       | 'queryForEventWithNoEntry'
       | 'queryForCompetitorWithNoClub'
       | 'selectedIsRelay',
@@ -262,6 +312,8 @@ export class RaceWizard implements IRaceWizard {
 
   setRaceEvent(value: IRaceEventProps | null) {
     this.raceEvent = value == null ? undefined : new RaceEvent(value);
+    this.cupRaceIds = undefined;
+    this.cupRacesForEvent = undefined;
     setLocalStorage(this);
   }
 
@@ -283,11 +335,23 @@ export class RaceWizard implements IRaceWizard {
     ];
   }
 
-  get raceWinnerResultOptions() {
+  /** A saved race that is deleted, is no longer imported */
+  removeImportedRace(eventId: number) {
+    this.importedIds = this.importedIds.filter(imp => imp.eventId !== eventId && imp.prevEventId !== eventId);
+  }
+
+  setCupRaceIds(cupRaceIds: number[] | undefined) {
+    this.cupRaceIds = cupRaceIds;
+  }
+
+  setCupRacesForEvent(cupRaces: ICupRaceForEventProps[] | undefined) {
+    this.cupRacesForEvent = cupRaces;
+  }
+
+  /** The winners of the purple, blue and black classes, the base of the ranking: black first, then the fastest */
+  get raceWinnerResultOptions(): IWinnerResultOption[] {
     return this.raceWinnerResults
-      .filter(
-        wr => wr.difficulty && [difficulties.purple, difficulties.blue, difficulties.black].includes(wr.difficulty)
-      )
+      .filter(wr => IsRankingDifficulty(wr.difficulty))
       .sort((a, b) => {
         if (a.difficulty === difficulties.black && b.difficulty !== difficulties.black) {
           return -1;
@@ -300,9 +364,17 @@ export class RaceWizard implements IRaceWizard {
         }
         return 1;
       })
-      .map(wr => ({
-        code: JSON.stringify(wr),
-        description: `${wr.timePerKilometer}, ${wr.className}, ${wr.personName}`
-      }));
+      .map(WinnerResultOption);
+  }
+
+  /**
+   * The winners of all other classes, by the name of the class. A race of another source than Eventor (e.g. WinSplits
+   * abroad) has class names the club has no level for ("Men Elite", "M21E"), its winners are here.
+   */
+  get otherRaceWinnerResultOptions(): IWinnerResultOption[] {
+    return this.raceWinnerResults
+      .filter(wr => !IsRankingDifficulty(wr.difficulty))
+      .sort((a, b) => a.className.localeCompare(b.className, 'sv', { numeric: true }))
+      .map(WinnerResultOption);
   }
 }

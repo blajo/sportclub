@@ -1,5 +1,7 @@
-import { Layout, message, Spin } from 'antd';
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ConfigProvider, Layout, message, Spin } from 'antd';
+import { observer } from 'mobx-react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link, BrowserRouter as Router } from 'react-router-dom';
 import { styled, ThemeProvider } from 'styled-components';
 import AppContent from './AppContent';
@@ -8,8 +10,13 @@ import clubJson from './models/clubs/njurundaok';
 import { GlobalStateModel } from './models/globalStateModel';
 import { IThemeProps, MobxClubModel } from './models/mobxClubModel';
 import { getLocalStorage, SessionModel } from './models/sessionModel';
-import { PostJsonData } from './utils/api';
+import { SocialModel } from './models/socialModel';
+import { onLoginProvider, startGoogleAutoLogin } from './utils/googleAutoLogin';
+import { restoreLogin } from './utils/loginHelper';
 import { MobxStoreProvider } from './utils/mobxStore';
+import { fetchPaymentAccount } from './utils/paymentAccount';
+
+const LoginForm = lazy(() => import('./components/login/LoginForm'));
 
 const StyledLayout = styled(Layout)`
   background-color: #ffffff;
@@ -31,19 +38,20 @@ const StickyHolder = styled.div<IStickyHolderProps>`
   z-index: 1000;
 `;
 
-const LayoutHeader = styled(Layout.Header)<{ theme: IThemeProps }>`
+const LayoutHeader = styled(Layout.Header)<{ theme: IThemeProps; $dark?: boolean }>`
   &&& {
     line-height: unset;
-    color: ${props => props.theme.palette.primary.contrastText};
-    background-color: ${props => props.theme.palette.primary.main};
+    color: ${props => (props.$dark ? '#ffffff' : props.theme.palette.primary.contrastText)};
+    background-color: ${props => (props.$dark ? '#000000' : props.theme.palette.primary.main)};
+    transition:
+      background-color 0.3s,
+      color 0.3s;
     padding-left: 10px;
     padding-right: 10px;
     display: flex;
     box-sizing: border-box;
     flex-shrink: 0;
-    -webkit-box-align: center;
     align-items: center;
-    -webkit-box-pack: justify;
     justify-content: space-between;
     box-shadow:
       0px 2px 4px -1px rgba(0, 0, 0, 0.2),
@@ -51,13 +59,15 @@ const LayoutHeader = styled(Layout.Header)<{ theme: IThemeProps }>`
       0px 1px 10px 0px rgba(0, 0, 0, 0.12);
   }
 `;
-const LayoutContent = styled(Layout.Content)`
+const LayoutContent = styled(Layout.Content)<{ $fullWidth?: boolean }>`
   &&& {
-    max-width: 2000px;
+    max-width: ${({ $fullWidth }) => ($fullWidth ? 'none' : '2000px')};
   }
 `;
-const StyledLogo = styled.img`
+const StyledLogo = styled.img<{ $grayscale?: boolean }>`
   &&& {
+    filter: ${({ $grayscale }) => ($grayscale ? 'grayscale(1)' : 'none')};
+    transition: filter 0.3s;
     margin-top: 10px;
     margin-bottom: -20px;
     margin-right: 10px;
@@ -69,8 +79,9 @@ const StyledLogo = styled.img`
 interface IStyledTitleLogoProps {
   maxwidth: number;
 }
-const StyledTitleLogo = styled.img<IStyledTitleLogoProps>`
+const StyledTitleLogo = styled.img<IStyledTitleLogoProps & { $grayscale?: boolean }>`
   & {
+    filter: ${({ $grayscale }) => ($grayscale ? 'grayscale(1)' : 'none')};
     margin-top: 10px;
     margin-bottom: 10px;
     display: inline-flex;
@@ -109,12 +120,15 @@ const StyledEllipsis = styled.div`
   }
 `;
 
-const App = () => {
+// observer, so the toolbar follows globalStateModel.darkHeader
+const App = observer(() => {
   const [messageApi, contextHolder] = message.useMessage();
+  const { t } = useTranslation();
   const scrollTop = useRef(0);
   const [scrollStickyPos, setScrollStickyPos] = useState(0);
   const sessionModel = useMemo(() => new SessionModel(getLocalStorage()), []);
   const clubModel = useMemo(() => new MobxClubModel(clubJson), []);
+  const socialModel = useMemo(() => new SocialModel(clubModel, sessionModel), [clubModel, sessionModel]);
   const logoHeight = 80;
   const logoWidth = clubModel.logo.width * (80 / clubModel.logo.height);
   const titleWidth = clubModel.titleLogo ? clubModel.titleLogo.width * (24 / clubModel.titleLogo.height) : 0;
@@ -170,27 +184,22 @@ const App = () => {
   }, [onScroll]);
 
   useEffect(() => {
-    if (sessionModel.username && sessionModel.username.length > 0) {
-      PostJsonData<{ id: string; name: string; isAdmin: boolean; eventorPersonId: number }>(
-        clubModel.loginUrl,
-        {
-          username: sessionModel.username,
-          password: sessionModel.password
-        },
-        true,
-        { 'X-Requested-With': 'XMLHttpRequest' },
-        1
-      )
-        .then(json => {
-          if (json) {
-            sessionModel.setSuccessfullyLogin(json.id, json.name, json.isAdmin, json.eventorPersonId);
-          }
-        })
-        .catch(error => {
-          console.error(error);
-        });
-    }
-  }, [clubModel.loginUrl, sessionModel]);
+    // A Google/Facebook login that returns, the saved token, or a password saved by an old version
+    const onLoggedIn = () => {
+      onLoginProvider(sessionModel.provider);
+      if (sessionModel.isAdmin && sessionModel.pendingAccessRequests > 0)
+        messageApi.info(t('login.PendingAccessRequests', { count: sessionModel.pendingAccessRequests }), 8);
+    };
+    restoreLogin(clubModel, sessionModel, messageApi, t).then(() => {
+      onLoggedIn();
+      // Not logged in, Google logs in the account chosen before automatically (or asks the first time)
+      startGoogleAutoLogin(clubModel, sessionModel, onLoggedIn, error =>
+        console.warn(`The automatic Google login failed (${clubModel.loginUrl}): ${error}`)
+      );
+    });
+    // Only when the page starts
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clubModel, sessionModel]);
 
   useEffect(() => {
     const htmlEditorModule = clubModel.modules.find(module => module.name === 'HTMLEditor');
@@ -198,11 +207,29 @@ const App = () => {
 
     document.title = clubModel.title;
     globalStateModel.fetchHtmlEditorMenu(htmlEditorModule, filesModule, sessionModel, messageApi);
-  }, [clubModel.modules, clubModel.title, globalStateModel, messageApi, sessionModel]);
+    globalStateModel.fetchMenuOrder(clubModel.settings);
+  }, [clubModel.modules, clubModel.settings, clubModel.title, globalStateModel, messageApi, sessionModel]);
+
+  // The account the invoices are paid to, only for somebody logged in (not in the club config, see README)
+  const loggedIn = sessionModel.loggedIn;
+  useEffect(() => {
+    if (!loggedIn) {
+      clubModel.setPaymentAccount();
+      return;
+    }
+    let cancelled = false;
+    fetchPaymentAccount(clubModel, sessionModel, () => cancelled, messageApi, t);
+    return () => {
+      cancelled = true;
+    };
+    // t changes with the language, the account is the same
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clubModel, loggedIn, messageApi, sessionModel]);
 
   const Header = clubModel.titleLogo ? (
     <Link to="/">
       <StyledTitleLogo
+        $grayscale={globalStateModel.darkHeader}
         src={clubModel.titleLogo.url}
         width={titleWidth}
         height={24}
@@ -222,38 +249,51 @@ const App = () => {
       store={{
         clubModel: clubModel,
         sessionModel: sessionModel,
-        globalStateModel: globalStateModel
+        globalStateModel: globalStateModel,
+        socialModel: socialModel
       }}
     >
-      {contextHolder}
-      <ThemeProvider theme={clubModel.theme}>
-        <Suspense
-          fallback={
-            <SpinnerDiv>
-              <Spin size="large" />
-            </SpinnerDiv>
-          }
-        >
-          <Router>
-            <StyledLayout>
-              <StickyHolder top={scrollStickyPos}>
-                <LayoutHeader>
-                  <Link to="/">
-                    <StyledLogo src={clubModel.logo.url} width={logoWidth} height={logoHeight} />
-                  </Link>
-                  {Header}
-                  <Toolbar />
-                </LayoutHeader>
-              </StickyHolder>
-              <LayoutContent>
-                <AppContent />
-              </LayoutContent>
-            </StyledLayout>
-          </Router>
-        </Suspense>
-      </ThemeProvider>
+      {/* A select list may be wider than its field (at least as wide), the texts are not cut. On a phone
+          index.css keeps it inside the screen. */}
+      <ConfigProvider popupMatchSelectWidth={false}>
+        {contextHolder}
+        <ThemeProvider theme={clubModel.theme}>
+          <Suspense
+            fallback={
+              <SpinnerDiv>
+                <Spin size="large" />
+              </SpinnerDiv>
+            }
+          >
+            <Router>
+              <StyledLayout>
+                <StickyHolder top={scrollStickyPos}>
+                  <LayoutHeader $dark={globalStateModel.darkHeader}>
+                    <Link to="/">
+                      <StyledLogo
+                        $grayscale={globalStateModel.darkHeader}
+                        src={clubModel.logo.url}
+                        width={logoWidth}
+                        height={logoHeight}
+                      />
+                    </Link>
+                    {Header}
+                    <Toolbar />
+                  </LayoutHeader>
+                </StickyHolder>
+                <LayoutContent $fullWidth={globalStateModel.fullWidthPage}>
+                  <AppContent />
+                </LayoutContent>
+              </StyledLayout>
+              {globalStateModel.loginModalVisible ? (
+                <LoginForm open={true} onClose={() => globalStateModel.setLoginModalVisible(false)} />
+              ) : null}
+            </Router>
+          </Suspense>
+        </ThemeProvider>
+      </ConfigProvider>
     </MobxStoreProvider>
   );
-};
+});
 
 export default App;

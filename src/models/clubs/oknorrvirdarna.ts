@@ -20,13 +20,18 @@ const varendgn: IMobxClubModelProps = {
   },
   loginUrl: 'https://oknorrvirdarna.se/log_in.php',
   logoutUrl: 'https://oknorrvirdarna.se/log_out.php',
+  settings: {
+    queryUrl: 'https://oknorrvirdarna.se/settings/jsonSettingsQuery.php',
+    saveUrl: 'https://oknorrvirdarna.se/settings/save.php'
+  },
   attachmentUrl: 'https://oknorrvirdarna.se/showfile.php?iFileID=',
   invoice: {
     breakMonthDay: '1130',
     daysToDueDate: 21,
-    account: '10 68 79-0',
-    accountType: 'Postgiro',
-    message: 'Tävlingsavgift, {name}'
+    // account, accountType, iban, bic and swishNumber are in php/include/paymentAccount.php on the server
+    message: 'Tävlingsavgift, {name}',
+    url: 'https://oknorrvirdarna.se/invoices/invoices.php',
+    invoiceFee: 3
   },
   titleLogo: {
     url: 'https://oknorrvirdarna.se/images/norrvirdarna_text.png',
@@ -113,6 +118,13 @@ const varendgn: IMobxClubModelProps = {
       deleteUrl: 'https://oknorrvirdarna.se/files/delete.php',
       updateUrl: 'https://oknorrvirdarna.se/files/save.php',
       queryUrl: 'https://oknorrvirdarna.se/files/jsonFilesQuery.php'
+    },
+    {
+      name: 'Cup',
+      addUrl: 'https://oknorrvirdarna.se/cup/save.php',
+      deleteUrl: 'https://oknorrvirdarna.se/cup/delete.php',
+      updateUrl: 'https://oknorrvirdarna.se/cup/save.php',
+      queryUrl: 'https://oknorrvirdarna.se/cup/jsonCupQuery.php'
     }
   ],
   links: [{ name: 'SOFT', url: 'https://www.svenskorientering.se' }],

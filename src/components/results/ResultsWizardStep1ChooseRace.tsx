@@ -1,4 +1,6 @@
-import { message, Progress, Spin, TableProps } from 'antd';
+import { LeftOutlined, ReloadOutlined } from '@ant-design/icons';
+import useResizeObserver from '@react-hook/resize-observer';
+import { Alert, Button, Spin, TableProps } from 'antd';
 import dayjs from 'dayjs';
 import { observer } from 'mobx-react';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -21,12 +23,16 @@ import {
 import { IEventViewResultResponse } from '../../utils/responseInterfaces';
 import { useResultWizardStore } from '../../utils/resultWizardStore';
 import { SpinnerDiv, StyledTable } from '../styled/styled';
-
-const stringFormat = (value: string, ...args: string[]) => {
-  return value.replace(/{(\d+)}/g, function (match, number) {
-    return typeof args[number] != 'undefined' ? args[number] : match;
-  });
-};
+import DeleteSavedRaceButton from './DeleteSavedRaceButton';
+import {
+  ExpandableDetails,
+  ILoadWarning,
+  LoadProgress,
+  loadWarningShort,
+  LoadWarningList,
+  toLoadWarning,
+  useLoadProgress
+} from './LoadProgress';
 
 const flatten = (list: (IEventorEventRace[] | IEventorEventRace)[]): IEventorEventRace[] =>
   list.reduce(
@@ -49,7 +55,22 @@ interface IResultEvent extends IEventViewResultResponse {
   existInEventor: boolean;
   isRelay: boolean;
   eventStatusId?: string;
+  /** Eventor could not be reached, the saved race is opened as a race without Eventor and can only be edited */
+  editOnly: boolean;
 }
+
+/** The key of a row is what is chosen. A race that can only be edited is chosen without its race in Eventor. */
+const withKey = (event: Omit<IResultEvent, 'key'>): IResultEvent => {
+  const key: IResultEventKey = {
+    selectedEventorId: !event.editOnly && event.eventorId > 0 ? event.eventorId : -1,
+    selectedEventorRaceId: !event.editOnly && event.eventorRaceId != null ? event.eventorRaceId : -1,
+    selectedEventId: event.eventId ?? -1,
+    alreadySaved: event.alreadySaved,
+    existInEventor: !event.editOnly && event.existInEventor,
+    isRelay: event.isRelay
+  };
+  return { ...event, key: JSON.stringify(key) };
+};
 
 interface IResultWizardStep1ChooseRaceProps {
   height: number;
@@ -65,9 +86,15 @@ const ResultWizardStep1ChooseRace = observer(
     const [loaded, setLoaded] = useState(false);
     const [events, setEvents] = useState<IResultEvent[]>([]);
     const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>();
-    const [processed, setProcessed] = useState(0);
-    const [total, setTotal] = useState(5);
-    const [currentEvent, setCurrentEvent] = useState<string | null>(null);
+    // What the load is doing and how far it has come, an error is shown with the choice to go back or load again
+    const { tasks: loadTasks, startedAt: loadStartedAt, api: progress } = useLoadProgress();
+    const [loadError, setLoadError] = useState<string>();
+    // Eventor failed, only the saved races are shown
+    const [eventorWarning, setEventorWarning] = useState<ILoadWarning>();
+    const [warningElement, setWarningElement] = useState<HTMLDivElement | null>(null);
+    const [warningHeight, setWarningHeight] = useState(0);
+    useResizeObserver(warningElement, entry => setWarningHeight((entry.target as HTMLElement).offsetHeight));
+    const [reloadCount, setReloadCount] = useState(0);
 
     const onSelectChange = useCallback(
       (keys: React.Key[]) => {
@@ -99,11 +126,19 @@ const ResultWizardStep1ChooseRace = observer(
     useEffect(() => {
       const fetchData = async () => {
         setLoaded(false);
-        setTotal(5);
-        setProcessed(0);
-        setCurrentEvent(t('results.loadSavedResults'));
+        setLoadError(undefined);
+        setEventorWarning(undefined);
         const url = clubModel.modules.find(module => module.name === 'Results')?.queryUrl;
         if (!url || !clubModel.raceClubs || !clubModel.eventor) return;
+        const loadCompetitors = raceWizardModel.queryForEventWithNoEntry && raceWizardModel.selectedEventorId == null;
+        progress.reset([
+          { key: 'saved', title: t('results.LoadTaskSavedEvents') },
+          { key: 'entries', title: t('results.LoadTaskClubEntries') },
+          ...(raceWizardModel.selectedEventorId != null ? [{ key: 'event', title: t('results.LoadTaskEvent') }] : []),
+          ...(loadCompetitors ? [{ key: 'competitors', title: t('results.LoadTaskCompetitors') }] : []),
+          { key: 'oringen', title: t('results.LoadTaskOringen') },
+          { key: 'process', title: t('results.LoadTaskEvents') }
+        ]);
 
         const queryData =
           raceWizardModel.selectedEventorId == null
@@ -120,192 +155,251 @@ const ResultWizardStep1ChooseRace = observer(
               };
 
         try {
+          progress.start('saved');
           const alreadySavedEventsJson = await PostJsonData<IEventViewResultResponse[]>(
             url,
             queryData,
             true,
             sessionModel.authorizationHeader
           );
-          setProcessed(prev => prev + 1);
-          setCurrentEvent(t('results.loadEntries'));
-          const entriesJson = await PostJsonData<IEventorEntries>(
-            clubModel.eventorCorsProxy,
-            {
-              csurl:
-                raceWizardModel.selectedEventorId == null
-                  ? encodeURIComponent(
-                      clubModel.eventor.entriesUrl +
-                        '?organisationIds=' +
-                        clubModel.raceClubs.selectedClub?.eventorOrganisationId +
-                        '&fromEventDate=' +
-                        raceWizardModel.queryStartDate +
-                        '&toEventDate=' +
-                        raceWizardModel.queryEndDate +
-                        '&includeEntryFees=true&includePersonElement=true&includeOrganisationElement=true&includeEventElement=true'
-                    )
-                  : encodeURIComponent(
-                      clubModel.eventor.entriesUrl +
-                        '?organisationIds=' +
-                        clubModel.raceClubs.selectedClub?.eventorOrganisationId +
-                        '&eventIds=' +
-                        raceWizardModel.selectedEventorId +
-                        '&includeEntryFees=true&includePersonElement=true&includeOrganisationElement=true&includeEventElement=true'
-                    )
-            },
-            true
-          );
-          setProcessed(prev => prev + 1);
-          setCurrentEvent(t('results.loadEvent'));
+          progress.finish('saved', t('results.LoadNofEvents', { count: alreadySavedEventsJson?.length ?? 0 }));
 
+          let entriesJson: IEventorEntries | undefined;
+          let oringenEventsJson: IEventorEvents | undefined;
           const noEntriesJson: { Event: IEventorEvent[] } = { Event: [] };
+          // The task in Eventor that is loading, to tell which one failed
+          let eventorTask = 'entries';
+          // Eventor failed: the races already saved are shown, and they can only be edited
+          let eventorFailure: ILoadWarning | undefined;
+          try {
+            progress.start('entries');
+            entriesJson = await PostJsonData<IEventorEntries>(
+              clubModel.eventorCorsProxy,
+              {
+                csurl:
+                  raceWizardModel.selectedEventorId == null
+                    ? encodeURIComponent(
+                        clubModel.eventor.entriesUrl +
+                          '?organisationIds=' +
+                          clubModel.raceClubs.selectedClub?.eventorOrganisationId +
+                          '&fromEventDate=' +
+                          raceWizardModel.queryStartDate +
+                          '&toEventDate=' +
+                          raceWizardModel.queryEndDate +
+                          '&includeEntryFees=true&includePersonElement=true&includeOrganisationElement=true&includeEventElement=true'
+                      )
+                    : encodeURIComponent(
+                        clubModel.eventor.entriesUrl +
+                          '?organisationIds=' +
+                          clubModel.raceClubs.selectedClub?.eventorOrganisationId +
+                          '&eventIds=' +
+                          raceWizardModel.selectedEventorId +
+                          '&includeEntryFees=true&includePersonElement=true&includeOrganisationElement=true&includeEventElement=true'
+                      )
+              },
+              true
+            );
+            progress.finish(
+              'entries',
+              t('results.LoadNofEntries', {
+                count: Array.isArray(entriesJson?.Entry) ? entriesJson.Entry.length : entriesJson?.Entry ? 1 : 0
+              })
+            );
 
-          if (raceWizardModel.selectedEventorId != null) {
-            const eventsJson = await PostJsonData<IEventorEvents>(
+            if (raceWizardModel.selectedEventorId != null) {
+              eventorTask = 'event';
+              progress.start('event');
+              const eventsJson = await PostJsonData<IEventorEvents>(
+                clubModel.eventorCorsProxy,
+                {
+                  csurl: encodeURIComponent(
+                    clubModel.eventor.eventsUrl +
+                      '?eventIds=' +
+                      raceWizardModel.selectedEventorId +
+                      '&includeAttributes=true'
+                  )
+                },
+                true
+              );
+              if (Array.isArray(eventsJson?.Event)) {
+                eventsJson.Event.forEach(e => noEntriesJson.Event.push(e));
+              } else if (eventsJson?.Event != null) noEntriesJson.Event.push(eventsJson.Event);
+              progress.finish('event');
+            }
+
+            if (loadCompetitors) {
+              eventorTask = 'competitors';
+              progress.start('competitors');
+              const competitorListJson = await PostJsonData<IEventorCompetitors>(
+                clubModel.eventorCorsProxy,
+                {
+                  csurl: encodeURIComponent(
+                    clubModel.eventor?.competitorsUrl +
+                      '?organisationId=' +
+                      clubModel.raceClubs?.selectedClub?.eventorOrganisationId
+                  )
+                },
+                true
+              );
+
+              if (competitorListJson && Array.isArray(competitorListJson.Competitor)) {
+                const competitorList = competitorListJson.Competitor as IEventorCompetitor[];
+                const competitorsJsons: IEventorCompetitorResult[] = [];
+                for (const [index, c] of competitorList.entries()) {
+                  progress.progress(
+                    'competitors',
+                    index,
+                    competitorList.length,
+                    `${c.Person?.PersonName?.Given} ${c.Person?.PersonName?.Family}`
+                  );
+                  const competitorResults = await PostJsonData<IEventorCompetitorResult>(
+                    clubModel.eventorCorsProxy,
+                    {
+                      csurl: encodeURIComponent(
+                        clubModel.eventor?.personResultUrl +
+                          '?personId=' +
+                          c.Person?.PersonId +
+                          '&fromDate=' +
+                          raceWizardModel.queryStartDate +
+                          '&toDate=' +
+                          raceWizardModel.queryEndDate
+                      )
+                    },
+                    true
+                  );
+                  if (competitorResults) competitorsJsons.push(competitorResults);
+                  await new Promise(resolve => setTimeout(resolve, Math.floor(Math.random() * 200)));
+                }
+
+                competitorsJsons.forEach(c => {
+                  if (c.ResultList) {
+                    if (!Array.isArray(c.ResultList)) {
+                      c.ResultList = [c.ResultList];
+                    }
+                    c.ResultList.forEach(r => {
+                      if (!Array.isArray(r.ClassResult)) {
+                        r.ClassResult = [r.ClassResult];
+                      }
+                      let isCurrentClub = false;
+                      r.ClassResult.forEach(cr => {
+                        if (Array.isArray(cr.PersonResult)) {
+                          cr.PersonResult = cr.PersonResult[0];
+                        }
+                        if (
+                          cr.PersonResult &&
+                          (!cr.PersonResult.Organisation ||
+                            cr.PersonResult.Organisation.OrganisationId ===
+                              clubModel.eventor?.organisationId.toString() ||
+                            (cr.PersonResult.Organisation.OrganisationId ===
+                              clubModel.eventor?.districtOrganisationId.toString() &&
+                              clubModel.raceClubs?.selectedClub?.competitorByEventorId(
+                                parseInt(cr.PersonResult.Person.PersonId)
+                              ) != null))
+                        ) {
+                          isCurrentClub = true;
+                        }
+                        if (cr.TeamResult != null) {
+                          const preTeamResults = Array.isArray(cr.TeamResult)
+                            ? cr.TeamResult.filter(
+                                teamResult =>
+                                  teamResult.RaceResult == null ||
+                                  teamResult.RaceResult.EventRaceId ===
+                                    raceWizardModel.selectedEventorRaceId?.toString()
+                              )
+                            : cr.TeamResult.RaceResult == null ||
+                                cr.TeamResult.RaceResult.EventRaceId ===
+                                  raceWizardModel.selectedEventorRaceId?.toString()
+                              ? [cr.TeamResult]
+                              : [];
+
+                          const teamResults: IEventorTeamResult[] = preTeamResults.map(pre =>
+                            pre.RaceResult?.TeamMemberResult != null ? pre.RaceResult : (pre as IEventorTeamResult)
+                          );
+                          const teamOrganisations = teamResults
+                            .reduce(
+                              (a: IEventorOrganisation[], b) => a.concat(b.Organisation),
+                              [] as IEventorOrganisation[]
+                            )
+                            .filter(org => !!org);
+                          isCurrentClub = teamOrganisations.some(
+                            org =>
+                              org.OrganisationId === clubModel.eventor?.organisationId.toString() ||
+                              org.OrganisationId === clubModel.eventor?.districtOrganisationId.toString()
+                          );
+                        }
+                      });
+
+                      if (isCurrentClub && !noEntriesJson.Event.some(e => e.EventId === r.Event.EventId)) {
+                        noEntriesJson.Event.push(r.Event);
+                      }
+                    });
+                  }
+                });
+              }
+            }
+
+            if (loadCompetitors) progress.finish('competitors');
+            eventorTask = 'oringen';
+            progress.start('oringen');
+            oringenEventsJson = await PostJsonData<IEventorEvents>(
               clubModel.eventorCorsProxy,
               {
                 csurl: encodeURIComponent(
                   clubModel.eventor.eventsUrl +
-                    '?eventIds=' +
-                    raceWizardModel.selectedEventorId +
+                    '?organisationIds=' +
+                    clubModel.eventor.oRingenOrganisationId +
+                    '&fromDate=' +
+                    raceWizardModel.queryStartDate +
+                    '&toDate=' +
+                    raceWizardModel.queryEndDate +
                     '&includeAttributes=true'
                 )
               },
               true
             );
-            if (Array.isArray(eventsJson?.Event)) {
-              eventsJson.Event.forEach(e => noEntriesJson.Event.push(e));
-            } else if (eventsJson?.Event != null) noEntriesJson.Event.push(eventsJson.Event);
+            progress.finish('oringen');
+          } catch (error) {
+            // Without the saved races there is nothing to show, the load fails
+            if (!raceWizardModel.queryIncludeExisting) throw error;
+            const title = progress.warn(eventorTask, `${loadWarningShort(t, error)}, ${t('results.LoadReplaced')}`);
+            eventorFailure = {
+              ...toLoadWarning(t, eventorTask, title, error),
+              resolvedBy: t('results.LoadResolvedBy', {
+                title: progress.title('saved'),
+                detail: t('results.LoadSavedEditOnly')
+              })
+            };
+            progress.skipWaiting();
           }
-          setProcessed(prev => prev + 1);
+          progress.start('process');
 
-          if (raceWizardModel.queryForEventWithNoEntry && raceWizardModel.selectedEventorId == null) {
-            setCurrentEvent(t('results.loadCompetitors'));
-            const competitorListJson = await PostJsonData<IEventorCompetitors>(
-              clubModel.eventorCorsProxy,
-              {
-                csurl: encodeURIComponent(
-                  clubModel.eventor?.competitorsUrl +
-                    '?organisationId=' +
-                    clubModel.raceClubs?.selectedClub?.eventorOrganisationId
-                )
-              },
-              true
-            );
+          // The saved races of the period, the query also has the week before and after
+          const inQueryPeriod = (date: string) =>
+            (dayjs(raceWizardModel.queryStartDate).isSame(date) ||
+              dayjs(raceWizardModel.queryStartDate).isBefore(date)) &&
+            (dayjs(raceWizardModel.queryEndDate).isSame(date) || dayjs(raceWizardModel.queryEndDate).isAfter(date));
 
-            if (competitorListJson && Array.isArray(competitorListJson.Competitor)) {
-              setTotal(prev => prev + (competitorListJson.Competitor as IEventorCompetitor[]).length);
-              const competitorsJsons: IEventorCompetitorResult[] = [];
-              for (const c of competitorListJson.Competitor) {
-                setCurrentEvent(
-                  stringFormat(
-                    t('results.loadCompetitor'),
-                    `${c.Person?.PersonName?.Given} ${c.Person?.PersonName?.Family}`
-                  )
-                );
-                const competitorResults = await PostJsonData<IEventorCompetitorResult>(
-                  clubModel.eventorCorsProxy,
-                  {
-                    csurl: encodeURIComponent(
-                      clubModel.eventor?.personResultUrl +
-                        '?personId=' +
-                        c.Person?.PersonId +
-                        '&fromDate=' +
-                        raceWizardModel.queryStartDate +
-                        '&toDate=' +
-                        raceWizardModel.queryEndDate
-                    )
-                  },
-                  true
-                );
-                if (competitorResults) competitorsJsons.push(competitorResults);
-                await new Promise(resolve => setTimeout(resolve, Math.floor(Math.random() * 200)));
-                setProcessed(prev => prev + 1);
-              }
-
-              competitorsJsons.forEach(c => {
-                if (c.ResultList) {
-                  if (!Array.isArray(c.ResultList)) {
-                    c.ResultList = [c.ResultList];
-                  }
-                  c.ResultList.forEach(r => {
-                    if (!Array.isArray(r.ClassResult)) {
-                      r.ClassResult = [r.ClassResult];
-                    }
-                    let isCurrentClub = false;
-                    r.ClassResult.forEach(cr => {
-                      if (Array.isArray(cr.PersonResult)) {
-                        cr.PersonResult = cr.PersonResult[0];
-                      }
-                      if (
-                        cr.PersonResult &&
-                        (!cr.PersonResult.Organisation ||
-                          cr.PersonResult.Organisation.OrganisationId ===
-                            clubModel.eventor?.organisationId.toString() ||
-                          (cr.PersonResult.Organisation.OrganisationId ===
-                            clubModel.eventor?.districtOrganisationId.toString() &&
-                            clubModel.raceClubs?.selectedClub?.competitorByEventorId(
-                              parseInt(cr.PersonResult.Person.PersonId)
-                            ) != null))
-                      ) {
-                        isCurrentClub = true;
-                      }
-                      if (cr.TeamResult != null) {
-                        const preTeamResults = Array.isArray(cr.TeamResult)
-                          ? cr.TeamResult.filter(
-                              teamResult =>
-                                teamResult.RaceResult == null ||
-                                teamResult.RaceResult.EventRaceId === raceWizardModel.selectedEventorRaceId?.toString()
-                            )
-                          : cr.TeamResult.RaceResult == null ||
-                              cr.TeamResult.RaceResult.EventRaceId === raceWizardModel.selectedEventorRaceId?.toString()
-                            ? [cr.TeamResult]
-                            : [];
-
-                        const teamResults: IEventorTeamResult[] = preTeamResults.map(pre =>
-                          pre.RaceResult?.TeamMemberResult != null ? pre.RaceResult : (pre as IEventorTeamResult)
-                        );
-                        const teamOrganisations = teamResults
-                          .reduce(
-                            (a: IEventorOrganisation[], b) => a.concat(b.Organisation),
-                            [] as IEventorOrganisation[]
-                          )
-                          .filter(org => !!org);
-                        isCurrentClub = teamOrganisations.some(
-                          org =>
-                            org.OrganisationId === clubModel.eventor?.organisationId.toString() ||
-                            org.OrganisationId === clubModel.eventor?.districtOrganisationId.toString()
-                        );
-                      }
-                    });
-
-                    if (isCurrentClub && !noEntriesJson.Event.some(e => e.EventId === r.Event.EventId)) {
-                      noEntriesJson.Event.push(r.Event);
-                    }
-                  });
-                }
-              });
-            }
-          }
-
-          setCurrentEvent(t('results.loadOringenEvents'));
-          const oringenEventsJson = await PostJsonData<IEventorEvents>(
-            clubModel.eventorCorsProxy,
-            {
-              csurl: encodeURIComponent(
-                clubModel.eventor.eventsUrl +
-                  '?organisationIds=' +
-                  clubModel.eventor.oRingenOrganisationId +
-                  '&fromDate=' +
-                  raceWizardModel.queryStartDate +
-                  '&toDate=' +
-                  raceWizardModel.queryEndDate +
-                  '&includeAttributes=true'
+          if (eventorFailure) {
+            // Opened as races without Eventor, nothing can be fetched again or completed from Eventor
+            const savedEvents = (alreadySavedEventsJson ?? [])
+              .filter(saved => raceWizardModel.selectedEventorId != null || inQueryPeriod(saved.date))
+              .map(saved =>
+                withKey({
+                  ...saved,
+                  existInEventor: saved.eventorId > 0,
+                  alreadySaved: true,
+                  alreadySavedEventsNotInEventor: true,
+                  editOnly: true
+                })
               )
-            },
-            true
-          );
-          setProcessed(prev => prev + 1);
-          setCurrentEvent(t('results.calculateResults'));
+              .sort((a, b) => (a.date > b.date ? 1 : a.date < b.date ? -1 : 0));
+            progress.finish('process', t('results.LoadNofEvents', { count: savedEvents.length }));
+            setEvents(savedEvents);
+            setEventorWarning(eventorFailure);
+            setSelectedRowKeys(undefined);
+            setLoaded(true);
+            return;
+          }
 
           let entries: IEventorEntry[] = [];
           let oringenEvents: IEventorEvent[] = [];
@@ -361,15 +455,7 @@ const ResultWizardStep1ChooseRace = observer(
                 entryEvent['@attributes'] &&
                 entryEvent['@attributes'].eventForm &&
                 entryEvent['@attributes'].eventForm.toLowerCase().indexOf('relay') >= 0;
-              return {
-                key: JSON.stringify({
-                  selectedEventorId: entryEvent ? parseInt(entryEvent.EventId) : -1,
-                  selectedEventorRaceId: parseInt(eventRace.EventRaceId),
-                  selectedEventId: alreadySaved ? alreadySaved.eventId : -1,
-                  alreadySaved: !!alreadySaved,
-                  existInEventor: true,
-                  isRelay: isRelay
-                }),
+              return withKey({
                 date: entryEvent ? eventRace.RaceDate.Date : '',
                 eventId: alreadySaved ? alreadySaved.eventId : -1,
                 eventorId: entryEvent ? parseInt(entryEvent.EventId) : -1,
@@ -381,8 +467,9 @@ const ResultWizardStep1ChooseRace = observer(
                 alreadySavedEventsNotInEventor: false,
                 existInEventor: true,
                 eventStatusId: entryEvent?.EventStatusId,
-                isRelay: isRelay
-              };
+                isRelay: !!isRelay,
+                editOnly: false
+              });
             });
 
           // EventStatusId:
@@ -402,29 +489,18 @@ const ResultWizardStep1ChooseRace = observer(
             alreadySavedEventsJson
               ?.filter(
                 saved =>
-                  (dayjs(raceWizardModel.queryStartDate).isSame(saved.date) ||
-                    dayjs(raceWizardModel.queryStartDate).isBefore(saved.date)) &&
-                  (dayjs(raceWizardModel.queryEndDate).isSame(saved.date) ||
-                    dayjs(raceWizardModel.queryEndDate).isAfter(saved.date)) &&
+                  inQueryPeriod(saved.date) &&
                   !events.some(
                     event => saved.eventorId === event.eventorId && saved.eventorRaceId === event.eventorRaceId
                   )
               )
-              .map(
-                (e): IResultEvent => ({
+              .map(e =>
+                withKey({
                   ...e,
-                  key: JSON.stringify({
-                    selectedEventorId: e.eventorId ?? -1,
-                    selectedEventorRaceId: e.eventorRaceId,
-                    selectedEventId: e.eventId ?? -1,
-                    alreadySaved: true,
-                    existInEventor: e.eventorId > 0,
-                    isRelay: e.isRelay
-                  }),
                   existInEventor: e.eventorId > 0,
-                  isRelay: e.isRelay,
                   alreadySaved: true,
-                  alreadySavedEventsNotInEventor: true
+                  alreadySavedEventsNotInEventor: true,
+                  editOnly: false
                 })
               ) ?? [];
           if (!raceWizardModel.queryIncludeExisting) {
@@ -433,12 +509,20 @@ const ResultWizardStep1ChooseRace = observer(
             events = [...events, ...alreadySavedEventsNotInEventor];
           }
           events = events.sort((a, b) => (a.date > b.date ? 1 : a.date < b.date ? -1 : 0));
+          progress.finish('process', t('results.LoadNofEvents', { count: events.length }));
           setEvents(events);
+          setEventorWarning(undefined);
           setSelectedRowKeys(undefined);
           setLoaded(true);
         } catch (e) {
-          if (e && (e as { message: string }).message) message.error((e as { message: string }).message);
-          onFailed?.();
+          const errorMessage =
+            e instanceof Error
+              ? e.message
+              : typeof e === 'string'
+                ? e
+                : ((e as { message?: string } | undefined)?.message ?? t('results.LoadRaceUnknownError'));
+          progress.fail(errorMessage);
+          setLoadError(errorMessage);
         }
       };
 
@@ -449,7 +533,8 @@ const ResultWizardStep1ChooseRace = observer(
       clubModel.modules,
       clubModel.raceClubs,
       loaded,
-      onFailed,
+      progress,
+      reloadCount,
       raceWizardModel.queryEndDate,
       raceWizardModel.queryForEventWithNoEntry,
       raceWizardModel.queryIncludeExisting,
@@ -466,36 +551,56 @@ const ResultWizardStep1ChooseRace = observer(
       setEvents(oldEvents =>
         raceWizardModel.queryIncludeExisting
           ? oldEvents
-              .map(
-                (e): IResultEvent => ({
-                  ...e,
-                  eventId:
-                    raceWizardModel.importedIds.find(imp => imp.prevEventId != null && imp.prevEventId === e.eventId)
-                      ?.eventId ?? e.eventId,
-                  alreadySaved:
-                    e.alreadySaved ||
-                    (e.eventorRaceId != null &&
-                      raceWizardModel.importedIds.some(imp => imp.eventorRaceId === e.eventorRaceId))
-                })
-              )
-              .map(
-                (e): IResultEvent => ({
-                  ...e,
-                  key: JSON.stringify({
-                    selectedEventorId: e.eventorId ?? -1,
-                    selectedEventorRaceId: e.eventorRaceId,
-                    selectedEventId: e.eventId ?? -1,
-                    alreadySaved: e.alreadySaved,
-                    existInEventor: e.eventorId > 0,
-                    isRelay: e.isRelay
-                  })
-                })
-              )
+              .map((e): IResultEvent => ({
+                ...e,
+                // A race saved for the first time had no id (-1), as every race not yet saved. It is found by the
+                // race in Eventor, otherwise the next stage of the same event was given the id of the race just
+                // saved, and was opened (and saved) as that race.
+                eventId:
+                  raceWizardModel.importedIds.find(
+                    imp =>
+                      (e.eventorRaceId != null && e.eventorRaceId > 0 && imp.eventorRaceId === e.eventorRaceId) ||
+                      (imp.prevEventId != null && imp.prevEventId > 0 && imp.prevEventId === e.eventId)
+                  )?.eventId ?? e.eventId,
+                alreadySaved:
+                  e.alreadySaved ||
+                  (e.eventorRaceId != null &&
+                    raceWizardModel.importedIds.some(imp => imp.eventorRaceId === e.eventorRaceId))
+              }))
+              .map(withKey)
           : oldEvents.filter(
               e => !e.eventorRaceId || !raceWizardModel.importedIds.some(imp => imp.eventorRaceId === e.eventorRaceId)
             )
       );
     }, [raceWizardModel.importedIds, raceWizardModel.importedIds.length, raceWizardModel.queryIncludeExisting]);
+
+    // A race from Eventor is still there to import, a race only saved here is gone
+    const onRaceDeleted = useCallback(
+      (eventId: number) => {
+        raceWizardModel.removeImportedRace(eventId);
+        setEvents(oldEvents =>
+          oldEvents
+            // Without Eventor a deleted race cannot be imported again
+            .filter(e => e.eventId !== eventId || (e.existInEventor && !e.editOnly))
+            .map((e): IResultEvent => {
+              if (e.eventId !== eventId) return e;
+              return withKey({
+                ...e,
+                eventId: -1,
+                invoiceVerified: false,
+                alreadySaved: false,
+                alreadySavedEventsNotInEventor: false
+              });
+            })
+        );
+        if (raceWizardModel.selectedEventId === eventId) {
+          raceWizardModel.setNumberValueOrNull('selectedEventId', null);
+          setSelectedRowKeys([]);
+          onValidate(false);
+        }
+      },
+      [onValidate, raceWizardModel]
+    );
 
     const rowSelection: TableProps<IResultEvent>['rowSelection'] = {
       selectedRowKeys,
@@ -544,30 +649,104 @@ const ResultWizardStep1ChooseRace = observer(
         render: existInEventor => (existInEventor ? t('common.Yes') : t('common.No')),
         ellipsis: true,
         width: 110
-      }
+      },
+      ...(sessionModel.isAdmin
+        ? [
+            {
+              key: 'delete',
+              width: 56,
+              render: (_: unknown, record: IResultEvent) =>
+                record.alreadySaved && record.eventId > 0 ? (
+                  <DeleteSavedRaceButton
+                    iconOnly
+                    size="small"
+                    eventId={record.eventId}
+                    name={`${record.date}, ${record.name}`}
+                    onDeleted={onRaceDeleted}
+                  />
+                ) : null
+            }
+          ]
+        : [])
     ];
 
     return loaded && visible ? (
-      <StyledTable
-        rowSelection={rowSelection}
-        columns={columns}
-        dataSource={events}
-        pagination={{ pageSize: Math.trunc((height - 96) / 32), hideOnSinglePage: true, showSizeChanger: false }}
-        scroll={{ x: true }}
-        tableLayout="fixed"
-        size="middle"
-        onRow={record => {
-          return {
-            onClick: () => onSelectChange([(record as IResultEvent).key])
-          };
-        }}
+      <>
+        {eventorWarning ? (
+          <div ref={setWarningElement}>
+            <Alert
+              showIcon
+              type="warning"
+              title={t('results.LoadEventsEventorFailed')}
+              description={
+                <>
+                  <div>{t('results.LoadEventsEventorFailedDescription')}</div>
+                  <LoadWarningList warnings={[eventorWarning]} />
+                </>
+              }
+              action={
+                <Button
+                  icon={<ReloadOutlined />}
+                  onClick={() => {
+                    onValidate(false);
+                    setLoaded(false);
+                    setReloadCount(count => count + 1);
+                  }}
+                >
+                  {t('results.LoadEventsEventorAgain')}
+                </Button>
+              }
+              style={{ marginBottom: 12 }}
+            />
+          </div>
+        ) : null}
+        <StyledTable
+          rowSelection={rowSelection}
+          columns={columns}
+          dataSource={events}
+          pagination={{
+            pageSize: Math.max(1, Math.trunc((height - 96 - (eventorWarning ? warningHeight : 0)) / 32)),
+            hideOnSinglePage: true,
+            showSizeChanger: false
+          }}
+          scroll={{ x: true }}
+          tableLayout="fixed"
+          size="middle"
+          onRow={record => {
+            return {
+              onClick: () => onSelectChange([(record as IResultEvent).key])
+            };
+          }}
+        />
+      </>
+    ) : visible && loadError ? (
+      <Alert
+        showIcon
+        type="error"
+        title={t('results.LoadEventsFailed')}
+        description={
+          <>
+            <div>{loadError}</div>
+            <ExpandableDetails>
+              <LoadProgress embedded title={null} tasks={loadTasks} />
+            </ExpandableDetails>
+          </>
+        }
+        action={
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {onFailed ? (
+              <Button icon={<LeftOutlined />} onClick={onFailed}>
+                {t('common.Previous')}
+              </Button>
+            ) : null}
+            <Button type="primary" icon={<ReloadOutlined />} onClick={() => setReloadCount(count => count + 1)}>
+              {t('results.LoadRaceAgain')}
+            </Button>
+          </div>
+        }
       />
-    ) : visible && total > 0 ? (
-      <SpinnerDiv>
-        <Progress type="circle" percent={(100 * processed) / total} format={() => `${processed}/${total}`} />
-        <div>{currentEvent}...</div>
-        <Spin size="large" />
-      </SpinnerDiv>
+    ) : visible && loadTasks.length > 0 ? (
+      <LoadProgress title={t('results.LoadingEvents')} tasks={loadTasks} startedAt={loadStartedAt} />
     ) : visible ? (
       <SpinnerDiv>
         <Spin size="large" />

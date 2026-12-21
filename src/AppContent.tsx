@@ -2,6 +2,7 @@ import { observer } from 'mobx-react';
 import { lazy } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import { styled } from 'styled-components';
+import OverdueInvoicesAlert from './components/invoices/OverdueInvoicesAlert';
 
 const Dashboard = lazy(() => import('./components/dashboard/Dashboard'));
 const Maps = lazy(() => import('./components/map/Maps'));
@@ -21,8 +22,15 @@ const WeeklyCalendar = lazy(() => import('./components/calendar/weekly/WeeklyCal
 const MonthlyCalendar = lazy(() => import('./components/calendar/monthly/MonthlyCalendar'));
 const EventSelector = lazy(() => import('./components/calendar/eventSelector/EventSelectorWizard'));
 const AllSponsors = lazy(() => import('./components/sponsors/AllSponsors'));
+const CupList = lazy(() => import('./components/cup/CupList'));
+const CupPage = lazy(() => import('./components/cup/CupPage'));
 const OtherRoutes = lazy(() => import('./components/routes/OhterRoutes'));
 const AllCompetitorsPresentation = lazy(() => import('./components/competitor/AllCompetitorsPresentation'));
+const MyInvoices = lazy(() => import('./components/invoices/MyInvoices'));
+const InvoiceOverview = lazy(() => import('./components/invoices/InvoiceOverview'));
+const MenuOrder = lazy(() => import('./components/menu/MenuOrder'));
+const BuyMap = lazy(() => import('./components/mapExport/BuyMap'));
+const MapExportAdmin = lazy(() => import('./components/mapExport/MapExportAdmin'));
 
 const NoMonthlyContainer = styled.div`
   & {
@@ -44,6 +52,7 @@ const ContentArea = styled.div`
 const AppContent = observer(() => {
   return (
     <ContentArea>
+      <OverdueInvoicesAlert />
       <Routes>
         <Route path="/" element={<Dashboard key="dashboard" />} />
         <Route path="/maps/tracks" element={<MapTracks />} />
@@ -60,6 +69,11 @@ const AppContent = observer(() => {
         <Route path="/banfiler" element={<MapFiles key="courseFiles" kind="course" />} />
         <Route path="/news" element={<News key="news" />} />
         <Route path="/users" element={<UsersAndCompetitors key="users" />} />
+        <Route path="/invoices/overview" element={<InvoiceOverview key="invoiceOverview" />} />
+        <Route path="/invoices" element={<MyInvoices key="myInvoices" />} />
+        <Route path="/admin/menu" element={<MenuOrder key="menuOrder" />} />
+        <Route path="/admin/mapexport" element={<MapExportAdmin key="mapExportAdmin" />} />
+        <Route path="/shop" element={<BuyMap key="buyMap" />} />
         <Route path="/calendar/eventselector" element={<EventSelector key="eventSelector" />} />
         <Route
           path="/calendar"
@@ -83,6 +97,9 @@ const AppContent = observer(() => {
         <Route path="/results/fees" element={<ResultsFees key="resultsFees" />} />
         <Route path="/results/statistics" element={<ResultsStatistics key="resultsStatistics" />} />
         <Route path="/results" element={<ViewResults key="clubViewResult" isIndividual={false} />} />
+        <Route path="/cups" element={<CupList key="cupList" />} />
+        <Route path="/cup/:slug/race/:cupRaceId" element={<CupPage />} />
+        <Route path="/cup/:slug" element={<CupPage />} />
         <Route path="/sponsors" element={<AllSponsors key="individualViewResult" />} />
         <Route path="/*" element={<OtherRoutes key="otherRoutes" />} />
       </Routes>

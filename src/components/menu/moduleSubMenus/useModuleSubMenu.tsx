@@ -5,8 +5,10 @@ import { useNavigate } from 'react-router-dom';
 import { IModule } from '../../../models/mobxClubModel';
 import { useMobxStore } from '../../../utils/mobxStore';
 import MaterialIcon, { MaterialIconsType } from '../../materialIcon/MaterialIcon';
+import AccessRequestsBadge from '../../users/AccessRequestsBadge';
 import { getMenuItem } from '../MenuItem';
 import { useCalendarSubMenus } from './useCalendarSubMenus';
+import { useCupSubMenus } from './useCupSubMenus';
 import { useNewsSubMenus } from './useNewsSubMenus';
 import { useResultsSubMenus } from './useResultsSubMenus';
 
@@ -14,9 +16,11 @@ export const useModuleSubMenu = () => {
   const { t } = useTranslation();
   const { clubModel, globalStateModel, sessionModel } = useMobxStore();
   const navigate = useNavigate();
-  const { addCalendarModal, calendarMenuItems } = useCalendarSubMenus();
+  const { addCalendarModal, subscribeCalendarModal, calendarMenuItems, calendarMyPagesMenuItems } =
+    useCalendarSubMenus();
   const { addNewsModal, newsMenuItems } = useNewsSubMenus();
-  const { renounceModal, resultsMenuItems } = useResultsSubMenus();
+  const { renounceModal, resultsMenuItems, resultsEconomyMenuItems, resultsMyPagesMenuItems } = useResultsSubMenus();
+  const { cupMenuItems, cupAdminMenuItems } = useCupSubMenus();
 
   const getModuleMenuItems = useCallback(
     (module: IModule): NonNullable<MenuProps['items']> => {
@@ -52,21 +56,6 @@ export const useModuleSubMenu = () => {
               globalStateModel.setDashboard(navigate, '/competitor/presentation');
             })
           ];
-        case 'Users':
-          return [
-            getMenuItem(
-              'menuItem#users',
-              'team',
-              t('modules.Users'),
-              () => {
-                globalStateModel.setRightMenuVisible(false);
-                globalStateModel.setDashboard(navigate, '/users');
-              },
-              false,
-              1,
-              !sessionModel.loggedIn
-            )
-          ];
         case 'MapFiles':
           return [
             getMenuItem(
@@ -100,6 +89,8 @@ export const useModuleSubMenu = () => {
           return newsMenuItems;
         case 'Results':
           return resultsMenuItems;
+        case 'Cup':
+          return cupMenuItems;
         default:
           return [];
       }
@@ -107,6 +98,7 @@ export const useModuleSubMenu = () => {
     [
       calendarMenuItems,
       clubModel.eventor,
+      cupMenuItems,
       globalStateModel,
       navigate,
       newsMenuItems,
@@ -120,38 +112,77 @@ export const useModuleSubMenu = () => {
     () =>
       clubModel.modules
         .filter(module => module.name !== 'HTMLEditor')
-        .map(
-          (module, index): NonNullable<MenuProps['items']> =>
-            module.hasSubMenus
-              ? [
-                  {
-                    key: 'subMenu#' + module.name + index,
-                    label: (
-                      <span>
-                        <MaterialIcon
-                          icon={(module.name + 'Icon') as MaterialIconsType}
-                          fontSize={18}
-                          marginRight={10}
-                        />
-                        <span>{t(`modules.${module.name}`)}</span>
-                      </span>
-                    ),
-                    disabled:
-                      module.name !== 'Calendar' &&
-                      module.name !== 'News' &&
-                      module.name !== 'Eventor' &&
-                      module.name !== 'Results',
-                    children: getModuleMenuItems(module)
-                  }
-                ]
-              : getModuleMenuItems(module)
+        .map((module): NonNullable<MenuProps['items']> =>
+          module.hasSubMenus
+            ? [
+                {
+                  // Without the index, the key is saved in the menu order
+                  key: 'subMenu#' + module.name,
+                  label: (
+                    <span>
+                      <MaterialIcon icon={(module.name + 'Icon') as MaterialIconsType} fontSize={18} marginRight={10} />
+                      <span>{t(`modules.${module.name}`)}</span>
+                    </span>
+                  ),
+                  disabled:
+                    module.name !== 'Calendar' &&
+                    module.name !== 'News' &&
+                    module.name !== 'Eventor' &&
+                    module.name !== 'Results' &&
+                    module.name !== 'Cup',
+                  children: getModuleMenuItems(module)
+                }
+              ]
+            : getModuleMenuItems(module)
         )
         .flat(),
     [clubModel.modules, getModuleMenuItems, t]
   );
 
+  const hasModule = useCallback(
+    (name: string) => clubModel.modules.some(module => module.name === name),
+    [clubModel.modules]
+  );
+
+  // The module items under "My pages", only the ones the user has the authority to use
+  const myPagesModuleMenuItems = useMemo(
+    () => ({
+      economy: hasModule('Results') ? resultsEconomyMenuItems : [],
+      calendar: hasModule('Calendar') ? calendarMyPagesMenuItems : [],
+      results: hasModule('Results') ? resultsMyPagesMenuItems : [],
+      cups: hasModule('Cup') ? cupAdminMenuItems : [],
+      administration:
+        hasModule('Users') && sessionModel.loggedIn
+          ? [
+              getMenuItem(
+                'menuItem#users',
+                'team',
+                <AccessRequestsBadge offset={[13, 0]}>{t('modules.Users')}</AccessRequestsBadge>,
+                () => {
+                  globalStateModel.setRightMenuVisible(false);
+                  globalStateModel.setDashboard(navigate, '/users');
+                },
+                true
+              )
+            ]
+          : []
+    }),
+    [
+      calendarMyPagesMenuItems,
+      cupAdminMenuItems,
+      globalStateModel,
+      hasModule,
+      navigate,
+      resultsEconomyMenuItems,
+      resultsMyPagesMenuItems,
+      sessionModel.loggedIn,
+      t
+    ]
+  );
+
   return {
-    allModuleModals: [addCalendarModal, addNewsModal, renounceModal],
+    myPagesModuleMenuItems,
+    allModuleModals: [addCalendarModal, subscribeCalendarModal, addNewsModal, renounceModal],
     allModuleMenuItems
   };
 };

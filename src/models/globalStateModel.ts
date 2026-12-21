@@ -1,29 +1,37 @@
-import { message } from 'antd';
-import { action, makeObservable, observable } from 'mobx';
+import { message, MenuProps } from 'antd';
+import { actionBound, makeObservable, observable, observableRef } from 'mobx';
 import { NavigateFunction } from 'react-router-dom';
 import { PostJsonData } from '../utils/api';
 import { getMenus } from '../utils/htmlEditorMenuHelper';
 import { IFolderResponse, IMenuResponse } from '../utils/responseInterfaces';
 import { GraphicAttributeTypesType, IGraphic } from './graphic';
 import { IMenu } from './htmlEditorModel';
-import { IModule } from './mobxClubModel';
+import { IModule, ISettingsProps } from './mobxClubModel';
 import { INewsModel, INewsModelProps, NewsModel } from './newsModel';
 import { ISessionModel } from './sessionModel';
 
 interface IGlobalStateModelProps {
   rightMenuVisible: boolean;
+  loginModalVisible: boolean;
   startDate?: string;
   endDate?: string;
   type: number;
   news?: INewsModelProps;
   graphics: IGraphic[];
   htmlEditorMenu?: IMenu;
+  darkHeader: boolean;
+  fullWidthPage: boolean;
+  /** The saved order of the top level in the menu, [] = the default order */
+  menuOrder: string[];
+  /** The top level of the menu in the default order, as the user sees it (set by the menu) */
+  defaultTopMenuItems: NonNullable<MenuProps['items']>;
 }
 
 export interface IGlobalStateModel extends Omit<IGlobalStateModelProps, 'news'> {
   news?: INewsModel;
   updateGraphics: (graphics: IGraphic[]) => Promise<void>;
   setRightMenuVisible: (value: boolean) => void;
+  setLoginModalVisible: (value: boolean) => void;
   setUpdateGraphicCallback: (callbackFunc: (graphics: IGraphic[]) => Promise<void>) => void;
   setDashboard: (
     navigate: NavigateFunction,
@@ -36,6 +44,11 @@ export interface IGlobalStateModel extends Omit<IGlobalStateModelProps, 'news'> 
   setHtmlEditor: (navigate: NavigateFunction, path: string) => void;
   setGraphics: (types: GraphicAttributeTypesType[], graphics: IGraphic[]) => Promise<void>;
   setHtmlEditorMenu: (menu: IMenu) => void;
+  setDarkHeader: (value: boolean) => void;
+  setFullWidthPage: (value: boolean) => void;
+  setMenuOrder: (order: string[]) => void;
+  setDefaultTopMenuItems: (items: NonNullable<MenuProps['items']>) => void;
+  fetchMenuOrder: (settings: ISettingsProps | undefined) => Promise<void>;
   fetchHtmlEditorMenu: (
     htmlEditorModule: IModule | undefined,
     filesModule: IModule | undefined,
@@ -46,12 +59,17 @@ export interface IGlobalStateModel extends Omit<IGlobalStateModelProps, 'news'> 
 
 export class GlobalStateModel implements IGlobalStateModel {
   rightMenuVisible = false;
+  loginModalVisible = false;
   startDate?: string;
   endDate?: string;
   type = 0;
   news?: INewsModel;
   graphics: IGraphic[] = [];
   htmlEditorMenu?: IMenu;
+  darkHeader = false;
+  fullWidthPage = false;
+  menuOrder: string[] = [];
+  defaultTopMenuItems: NonNullable<MenuProps['items']> = [];
   updateGraphics: (graphics: IGraphic[]) => Promise<void> = async () => {
     console.warn('globalStateModel.updateGraphics not set.');
   };
@@ -67,24 +85,40 @@ export class GlobalStateModel implements IGlobalStateModel {
 
     makeObservable(this, {
       rightMenuVisible: observable,
+      loginModalVisible: observable,
       startDate: observable,
       endDate: observable,
       type: observable,
       news: observable,
       graphics: observable,
       htmlEditorMenu: observable,
-      setRightMenuVisible: action.bound,
-      setDashboard: action.bound,
-      setValues: action.bound,
-      setHtmlEditor: action.bound,
-      setGraphics: action.bound,
-      setHtmlEditorMenu: action.bound,
-      fetchHtmlEditorMenu: action.bound
+      darkHeader: observable,
+      setDarkHeader: actionBound,
+      fullWidthPage: observable,
+      setFullWidthPage: actionBound,
+      setRightMenuVisible: actionBound,
+      setLoginModalVisible: actionBound,
+      setDashboard: actionBound,
+      setValues: actionBound,
+      setHtmlEditor: actionBound,
+      setGraphics: actionBound,
+      setHtmlEditorMenu: actionBound,
+      fetchHtmlEditorMenu: actionBound,
+      menuOrder: observableRef,
+      defaultTopMenuItems: observableRef,
+      setMenuOrder: actionBound,
+      setDefaultTopMenuItems: actionBound,
+      fetchMenuOrder: actionBound
     });
   }
 
   setRightMenuVisible(value: boolean) {
     this.rightMenuVisible = value;
+  }
+
+  setLoginModalVisible(value: boolean) {
+    this.loginModalVisible = value;
+    if (value) this.rightMenuVisible = false;
   }
 
   setUpdateGraphicCallback(callbackFunc: (graphics: IGraphic[]) => Promise<void>) {
@@ -117,6 +151,37 @@ export class GlobalStateModel implements IGlobalStateModel {
     await this.updateGraphics(this.graphics);
   }
 
+  setDarkHeader(value: boolean) {
+    this.darkHeader = value;
+  }
+
+  setFullWidthPage(value: boolean) {
+    this.fullWidthPage = value;
+  }
+
+  setMenuOrder(order: string[]) {
+    this.menuOrder = order;
+  }
+
+  setDefaultTopMenuItems(items: NonNullable<MenuProps['items']>) {
+    this.defaultTopMenuItems = items;
+  }
+
+  async fetchMenuOrder(settings: ISettingsProps | undefined) {
+    if (!settings?.queryUrl) return;
+    try {
+      const order = await PostJsonData<string[]>(settings.queryUrl, { iKey: 'MENU_ORDER' }, true, {}, 1);
+      this.setMenuOrder(Array.isArray(order) ? order.filter(key => typeof key === 'string') : []);
+    } catch (e) {
+      // Not shown to the visitors, the menu works as before
+      console.warn(
+        `The menu order could not be loaded (${settings.queryUrl}): ${
+          (e as { message?: string })?.message ?? String(e)
+        }. The menu is shown in the default order, has mysql/patches/sportclub_patch_2.7.sql been run?`
+      );
+    }
+  }
+
   setHtmlEditorMenu(menu: IMenu) {
     this.htmlEditorMenu = menu;
   }
@@ -132,9 +197,7 @@ export class GlobalStateModel implements IGlobalStateModel {
         ? ((await PostJsonData<IMenuResponse[]>(
             htmlEditorModule.queryUrl,
             {
-              iType: 'MENUS',
-              username: sessionModel.username,
-              password: sessionModel.password
+              iType: 'MENUS'
             },
             true,
             sessionModel.authorizationHeader
@@ -144,9 +207,7 @@ export class GlobalStateModel implements IGlobalStateModel {
         ? ((await PostJsonData<IMenuResponse[]>(
             filesModule.queryUrl,
             {
-              iType: 'FILES',
-              username: sessionModel.username,
-              password: sessionModel.password
+              iType: 'FILES'
             },
             true,
             sessionModel.authorizationHeader
@@ -156,9 +217,7 @@ export class GlobalStateModel implements IGlobalStateModel {
         ? ((await PostJsonData<IFolderResponse[]>(
             filesModule.queryUrl,
             {
-              iType: 'FOLDERS',
-              username: sessionModel.username,
-              password: sessionModel.password
+              iType: 'FOLDERS'
             },
             true,
             sessionModel.authorizationHeader

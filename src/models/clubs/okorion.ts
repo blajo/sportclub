@@ -15,11 +15,12 @@ const okorion: IMobxClubModelProps = {
     defaultZoomLevel: 16,
     saveUrl: 'https://okorion.com/map/tracks/save.php',
     queryUrl: 'https://okorion.com/map/tracks/jsonMapTracksQuery.php',
+    showTracksOnDashboard: false,
     layers: [
       {
         type: 'group',
         id: 'OrienteeringTileLayers',
-        title: 'OK Orions kartor 2022',
+        title: 'OK Orions kartor 2026',
         layers: [
           {
             type: 'base-tile',
@@ -27,7 +28,7 @@ const okorion: IMobxClubModelProps = {
             title: 'Översikt',
             urlTemplate: 'https://okorion.com/maptiles/orienteering/wgs84/{z}/{x}/{y}.png',
             minZoomLevel: 7,
-            maxZoomLevel: 14.9999999999999,
+            maxZoomLevel: 13.9999999999999,
             fullExtent: {
               xmin: 15.39838,
               ymin: 56.0,
@@ -40,7 +41,7 @@ const okorion: IMobxClubModelProps = {
             id: 'OrienteeringTileLayer',
             title: 'Orienteringskarta',
             urlTemplate: 'https://okorion.com/maptiles/orienteering/wgs84/{z}/{x}/{y}.png',
-            minZoomLevel: 15,
+            minZoomLevel: 14,
             maxZoomLevel: 17,
             fullExtent: {
               xmin: 15.39838,
@@ -300,14 +301,37 @@ const okorion: IMobxClubModelProps = {
   },
   loginUrl: 'https://okorion.com/log_in.php',
   logoutUrl: 'https://okorion.com/log_out.php',
+  settings: {
+    queryUrl: 'https://okorion.com/settings/jsonSettingsQuery.php',
+    saveUrl: 'https://okorion.com/settings/save.php'
+  },
+  socialLogin: {
+    googleUrl: 'https://okorion.com/oauth/google.php',
+    googleClientId: '755769089258-89dgur1b750oqnhmnv875t1qj433hofe.apps.googleusercontent.com',
+    facebookUrl: undefined, //'https://okorion.com/oauth/facebook.php',
+    appleUrl: 'https://okorion.com/oauth/apple.php',
+    accountsUrl: 'https://okorion.com/users/accounts.php'
+  },
+  social: {
+    queryUrl: 'https://okorion.com/social/jsonSocialQuery.php',
+    updateUrl: 'https://okorion.com/social/save.php'
+  },
+  mapExport: {
+    url: 'https://okorion.com/mapExport/mapExport.php',
+    layerIds: ['OrienteeringTileLayer'],
+    frames: [
+      { id: 'okorion', name: { sv: 'OK Orion stjärnor och hav', en: 'OK Orion stars and sea' } },
+      { id: 'karlskrona', name: { sv: 'Karlskrona siluett', en: 'Karlskrona silhouette' } }
+    ]
+  },
   attachmentUrl: 'https://okorion.com/showfile.php?iFileID=',
   invoice: {
     breakMonthDay: '1031',
     daysToDueDate: 30,
-    account: '916-0219',
-    accountType: 'Bankgiro',
-    swishNumber: '123-198 58 37',
-    message: 'Tävlingsavgift, {name}'
+    // account, accountType, iban, bic and swishNumber are in php/include/paymentAccount.php on the server
+    message: 'Tävlingsavgift, {name}',
+    url: 'https://okorion.com/invoices/invoices.php',
+    invoiceFee: 3
   },
   titleLogo: {
     url: 'https://okorion.com/images/okorion_text.png',
@@ -394,6 +418,13 @@ const okorion: IMobxClubModelProps = {
       deleteUrl: 'https://okorion.com/files/delete.php',
       updateUrl: 'https://okorion.com/files/save.php',
       queryUrl: 'https://okorion.com/files/jsonFilesQuery.php'
+    },
+    {
+      name: 'Cup',
+      addUrl: 'https://okorion.com/cup/save.php',
+      deleteUrl: 'https://okorion.com/cup/delete.php',
+      updateUrl: 'https://okorion.com/cup/save.php',
+      queryUrl: 'https://okorion.com/cup/jsonCupQuery.php'
     }
   ],
   links: [{ name: 'SOFT', url: 'https://www.svenskorientering.se' }],

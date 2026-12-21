@@ -4,6 +4,7 @@ import { observer } from 'mobx-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { styled } from 'styled-components';
+import { mobileMediaQuery } from '../../utils/useIsMobile';
 import { PostJsonData } from '../../utils/api';
 import { useMobxStore } from '../../utils/mobxStore';
 import { ICompetitor } from '../../utils/responseCompetitorInterfaces';
@@ -36,6 +37,11 @@ const StyledCard = styled(Card)`
   &&& .ant-card-head-title {
     padding: 0;
     line-height: 0;
+  }
+  ${mobileMediaQuery} {
+    &&& .ant-card-body {
+      padding: 12px;
+    }
   }
 `;
 
@@ -346,16 +352,14 @@ const CompetitorPresentation = observer(({ competitor, ranking }: ICompetitorPre
         const results = c?.results ?? [];
         const teamResults = c?.teamResults ?? [];
         const allResults = [...results, ...teamResults]
-          .map(
-            (r): IAllViewResult => ({
-              ...r,
-              levelRanking: ['A', 'B', 'C', 'D'].includes(r.eventClassificationId)
-                ? 0
-                : ['E', 'F'].includes(r.eventClassificationId)
-                  ? 10
-                  : 20
-            })
-          )
+          .map((r): IAllViewResult => ({
+            ...r,
+            levelRanking: ['A', 'B', 'C', 'D'].includes(r.eventClassificationId)
+              ? 0
+              : ['E', 'F'].includes(r.eventClassificationId)
+                ? 10
+                : 20
+          }))
           .filter(r => r.ranking != null);
         setStarsImportant(getStarsImportant(allResults));
         setStarsStability(getStarsStability(allResults));

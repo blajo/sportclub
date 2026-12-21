@@ -20,13 +20,18 @@ const varendgn: IMobxClubModelProps = {
   },
   loginUrl: 'https://varendgn.se/log_in.php',
   logoutUrl: 'https://varendgn.se/log_out.php',
+  settings: {
+    queryUrl: 'https://varendgn.se/settings/jsonSettingsQuery.php',
+    saveUrl: 'https://varendgn.se/settings/save.php'
+  },
   attachmentUrl: 'https://varendgn.se/showfile.php?iFileID=',
   invoice: {
     breakMonthDay: '1130',
     daysToDueDate: 21,
-    account: '421 20 09-7',
-    accountType: 'Postgiro',
-    message: 'Tävlingsavgift, {name}'
+    // account, accountType, iban, bic and swishNumber are in php/include/paymentAccount.php on the server
+    message: 'Tävlingsavgift, {name}',
+    url: 'https://varendgn.se/invoices/invoices.php',
+    invoiceFee: 3
   },
   titleLogo: {
     url: 'https://varendgn.se/images/club_frontpage_03.png',
@@ -106,6 +111,13 @@ const varendgn: IMobxClubModelProps = {
       deleteUrl: 'https://varendgn.se/files/delete.php',
       updateUrl: 'https://varendgn.se/files/save.php',
       queryUrl: 'https://varendgn.se/files/jsonFilesQuery.php'
+    },
+    {
+      name: 'Cup',
+      addUrl: 'https://varendgn.se/cup/save.php',
+      deleteUrl: 'https://varendgn.se/cup/delete.php',
+      updateUrl: 'https://varendgn.se/cup/save.php',
+      queryUrl: 'https://varendgn.se/cup/jsonCupQuery.php'
     }
   ],
   links: [{ name: 'SOFT', url: 'https://www.svenskorientering.se' }],
