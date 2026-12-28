@@ -42,7 +42,8 @@ class Geo:
         self.A = np.array([[s * math.cos(a), s * math.sin(a)],
                            [-s * math.sin(a), s * math.cos(a)]])
         self.t = np.array([georef["x"], georef["y"]])
-        self.epsg = grid_epsg(georef["i"]) if georef.get("r", 1) else None
+        # "crs": a coordinate system given directly (maps_to_xyz), anything pyproj understands
+        self.epsg = georef.get("crs") or (grid_epsg(georef["i"]) if georef.get("r", 1) else None)
         if georef["i"] and not self.epsg:
             raise ValueError(f"unknown OCAD coordinate system code {georef['i']}")
         if not self.epsg:
