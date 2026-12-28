@@ -1,4 +1,4 @@
-"""Reader for OCAD map files (.ocd), file format versions 10, 11, 12 and 2018+.
+"""Reader for OCAD map files (.ocd), file format versions 9, 10, 11, 12 and 2018+.
 
 OCAD 2018, 2019, 2020 and later write the "2018" layout (version field 2018 or
 newer). Layout reference: OpenOrienteering Mapper src/fileformats/ocd_types_*.h
@@ -248,8 +248,8 @@ class OcdFile:
             struct.unpack_from("<hBBhBB", buf, 0)
         if mark != 0x0CAD:
             raise ValueError("not an OCAD file")
-        if self.version < 10:
-            raise ValueError(f"OCAD file version {self.version} is too old (need 10 or newer)")
+        if self.version < 9:
+            raise ValueError(f"OCAD file version {self.version} is too old (need 9 or newer)")
         sym_block, obj_block = struct.unpack_from("<II", buf, 8)
         str_block = struct.unpack_from("<I", buf, 32)[0]
         self.strings = self._read_strings(str_block)
