@@ -8,11 +8,17 @@
 //# Used both for hand-entered legacy events and for the     #
 //# Eventor sync. Body:                                      #
 //#   { events: IEvent[], removedEventIds: [{eventId,source}]}#
+//# The page of an event (never changed by the sync):        #
+//#   { iType: "PAGE", eventId, source, menuPath, place,     #
+//#     description, links: [{name,url}], iFiles }           #
+//# Move events to a section of the web page:                #
+//#   { iType: "SECTION", menuPath, events: [{eventId,source}]}#
 //############################################################
 
 include_once($_SERVER["DOCUMENT_ROOT"] . "/include/db.php");
 include_once($_SERVER["DOCUMENT_ROOT"] . "/include/users.php");
 include_once($_SERVER["DOCUMENT_ROOT"] . "/include/functions.php");
+include_once($_SERVER["DOCUMENT_ROOT"] . "/include/eventmap.php");
 
 cors();
 ValidLogin();
@@ -26,6 +32,28 @@ $input = json_decode($json);
 if (!(ValidGroup($cADMIN_GROUP_ID)))
 {
   trigger_error('User needs to be a administrator, to update events.');
+}
+
+if (is_object($input) && isset($input->iType))
+{
+  OpenDatabase();
+  if ($input->iType === 'PAGE')
+  {
+    $response = saveEventMapPage($input);
+  }
+  elseif ($input->iType === 'SECTION')
+  {
+    saveEventMapSection($input);
+    $response = array('saved' => count($input->events));
+  }
+  else
+  {
+    eventMapError('Felaktig parameter "iType"');
+  }
+  CloseDatabase();
+  header("Content-Type: application/json");
+  echo json_encode($response);
+  exit;
 }
 
 if (!isset($input->events) || !is_array($input->events)) {
@@ -83,10 +111,7 @@ foreach ($input->events as $i => $e) {
 if (isset($input->removedEventIds) && is_array($input->removedEventIds)) {
   foreach ($input->removedEventIds as $r) {
     if (!isset($r->eventId) || trim($r->eventId) === '') continue;
-    $rid = \db\mysql_real_escape_string($r->eventId);
-    $rsource = (isset($r->source) && $r->source === 'eventor') ? 'eventor' : 'legacy';
-    $sqlDel = sprintf("DELETE FROM EVENTMAP_EVENTS WHERE EVENT_ID = '%s' AND SOURCE = '%s'", $rid, $rsource);
-    \db\mysql_query($sqlDel) || trigger_error(sprintf('SQL-Error (%s)', substr($sqlDel, 0, 1024)), E_USER_ERROR);
+    deleteEventMapEvent($r->eventId, isset($r->source) ? $r->source : null);
   }
 }
 

@@ -14,10 +14,11 @@ import { Circle as CircleStyle, Fill, Stroke, Style, Text } from 'ol/style';
 import View from 'ol/View';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { styled } from 'styled-components';
 import { IThemeProps } from '../../models/mobxClubModel';
 import { PostJsonData } from '../../utils/api';
+import { eventPagePath, IEventRow, isInSection, isSamePath, usedSections } from '../../utils/eventPageHelper';
 import { useMobxStore } from '../../utils/mobxStore';
 
 // ─────────────────────────────────────────────
@@ -35,24 +36,14 @@ interface IClubEvent {
   url: string;
   source: 'eventor' | 'legacy';
   eventStatus: string | null;
-}
-
-// Row shape returned by jsonEventMapQuery.php (both eventor and legacy events)
-interface IEventRow {
-  eventId: string;
-  source: 'eventor' | 'legacy';
-  name: string;
-  date: string | null;
-  classificationId: string | null;
-  longitude: number;
-  latitude: number;
-  startCount: number | null;
-  url: string | null;
-  orderBy: number;
-  eventStatus: string | null;
+  menuPath: string | null;
+  place: string | null;
 }
 
 interface IPopupData {
+  id: string;
+  source: 'eventor' | 'legacy';
+  place: string | null;
   name: string;
   date: string | null;
   startCount: number | null;
@@ -83,6 +74,18 @@ const markerStyle = (count: number, color: string, hovered = false): Style =>
           })
         : undefined,
   });
+
+const popupData = (feature: Feature): IPopupData => ({
+  id: feature.get('eventId') as string,
+  source: feature.get('source') as IPopupData['source'],
+  place: feature.get('place') as string | null,
+  name: feature.get('name') as string,
+  date: feature.get('date') as string | null,
+  startCount: feature.get('startCount') as number | null,
+  url: feature.get('url') as string,
+  classificationId: feature.get('classificationId') as string | null,
+  eventStatus: feature.get('eventStatus') as string | null,
+});
 
 const MARKER_COLOR = 'rgba(30, 120, 200, 0.82)';
 const HOVER_COLOR = 'rgba(220, 80, 40, 0.9)';
@@ -210,6 +213,7 @@ const EventMap = observer(() => {
   const { t } = useTranslation();
   const { clubModel, globalStateModel, sessionModel } = useMobxStore();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
   const mapRef = useRef<HTMLDivElement | null>(null);
   const popupRef = useRef<HTMLDivElement | null>(null);
@@ -224,6 +228,9 @@ const EventMap = observer(() => {
   const [popup, setPopup] = useState<IPopupData | null>(null);
   const [classFilter, setClassFilter] = useState<string>('all');
   const [yearFilter, setYearFilter] = useState<string>('all');
+  // Links from the web pages: ?section=/Arrangemang/Sommarserien and ?event=eventor:57683
+  const [sectionFilter, setSectionFilter] = useState<string>(searchParams.get('section') ?? 'all');
+  const focusEventRef = useRef<string | null>(searchParams.get('event'));
 
   const classLabels = useMemo<Record<string, string>>(
     () => ({
@@ -281,6 +288,8 @@ const EventMap = observer(() => {
           url: r.url ?? '',
           source: r.source,
           eventStatus: r.eventStatus ?? null,
+          menuPath: r.menuPath ?? null,
+          place: r.place ?? null,
         }));
 
         if (!cancelled) {
@@ -310,14 +319,24 @@ const EventMap = observer(() => {
     [events]
   );
 
+  const sections = useMemo(() => {
+    const used = usedSections(events);
+    // The section of the link is always a choice, also when it has no events
+    return sectionFilter === 'all' || used.some((s) => isSamePath(s.path, sectionFilter))
+      ? used
+      : [{ path: sectionFilter, label: sectionFilter }, ...used];
+  }, [events, sectionFilter]);
+  const selectedSection = sections.find((s) => isSamePath(s.path, sectionFilter))?.path ?? 'all';
+
   const filtered = useMemo(
     () =>
       events.filter((e) => {
         const classOk = classFilter === 'all' || e.classificationId === classFilter;
         const yearOk = yearFilter === 'all' || (e.date?.startsWith(yearFilter) ?? false);
-        return classOk && yearOk;
+        const sectionOk = sectionFilter === 'all' || isInSection(e.menuPath, sectionFilter);
+        return classOk && yearOk && sectionOk;
       }),
-    [events, classFilter, yearFilter]
+    [events, classFilter, yearFilter, sectionFilter]
   );
 
   // ── Initialise OpenLayers map (once) ─────────────
@@ -378,14 +397,7 @@ const EventMap = observer(() => {
       }
       const feature = hit as Feature;
       overlay.setPosition(e.coordinate);
-      setPopup({
-        name: feature.get('name') as string,
-        date: feature.get('date') as string | null,
-        startCount: feature.get('startCount') as number | null,
-        url: feature.get('url') as string,
-        classificationId: feature.get('classificationId') as string | null,
-        eventStatus: feature.get('eventStatus') as string | null,
-      });
+      setPopup(popupData(feature));
     });
 
     return () => {
@@ -411,12 +423,25 @@ const EventMap = observer(() => {
         classificationId: ev.classificationId,
         source: ev.source,
         eventStatus: ev.eventStatus,
+        place: ev.place,
       });
       // Legacy events use a distinct colour so they stand out from Eventor events.
       f.setStyle(markerStyle(ev.startCount ?? 0, ev.source === 'legacy' ? LEGACY_COLOR : MARKER_COLOR));
       return f;
     });
     source.addFeatures(features);
+
+    // The event of the link, only the first time
+    const focused = features.find((f) => `${f.get('source')}:${f.get('eventId')}` === focusEventRef.current);
+    if (features.length > 0) focusEventRef.current = null;
+    if (focused && mapInstanceRef.current) {
+      const coordinate = (focused.getGeometry() as Point).getCoordinates();
+      mapInstanceRef.current.getView().setCenter(coordinate);
+      mapInstanceRef.current.getView().setZoom(13);
+      overlayRef.current?.setPosition(coordinate);
+      setPopup(popupData(focused));
+      return;
+    }
 
     if (features.length > 0 && mapInstanceRef.current) {
       const extent = source.getExtent();
@@ -473,6 +498,18 @@ const EventMap = observer(() => {
             ...years.map((y) => ({ value: y, label: y })),
           ]}
         />
+        {sections.length > 0 && (
+          <Select
+            value={selectedSection}
+            onChange={setSectionFilter}
+            style={{ minWidth: 200 }}
+            aria-label={t('eventPage.Section')}
+            options={[
+              { value: 'all', label: t('eventPage.AllSections') },
+              ...sections.map((s) => ({ value: s.path, label: s.label })),
+            ]}
+          />
+        )}
       </Filters>
 
       <MapWrap>
@@ -506,6 +543,7 @@ const EventMap = observer(() => {
                   </Tag>
                 )}
               </PopupMeta>
+              {popup.place && <div style={{ fontSize: 13, marginBottom: 6 }}>{popup.place}</div>}
               {popup.classificationId && classLabels[popup.classificationId] && (
                 <div style={{ fontSize: 12, color: '#777', marginBottom: 8 }}>
                   {classLabels[popup.classificationId]}
@@ -516,6 +554,9 @@ const EventMap = observer(() => {
                   {t('eventmap.Status', 'Status')}: <em>{eventStatusLabels[popup.eventStatus]}</em>
                 </div>
               )}
+              <div style={{ marginBottom: 6 }}>
+                <Link to={eventPagePath({ source: popup.source, eventId: popup.id })}>{t('eventPage.ReadMore')}</Link>
+              </div>
               {popup.url && (
                 <a href={popup.url} target="_blank" rel="noreferrer" style={{ fontSize: 12 }}>
                   {t('eventmap.OpenInEventor', 'Öppna i Eventor')} ↗
