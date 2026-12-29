@@ -6,8 +6,9 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { PostJsonData } from '../../utils/api';
 import { eventPagePath, IEventRow, isValidSection } from '../../utils/eventPageHelper';
+import { countFromClasses, countStarters } from '../../utils/eventStartCount';
 import { useMobxStore } from '../../utils/mobxStore';
-import { IEventorClassResult, IEventorEvent, IEventorEventRace, IEventorEvents, IEventorResults } from '../../utils/responseEventorInterfaces';
+import { IEventorEvent, IEventorEventClasses, IEventorEventRace, IEventorEvents, IEventorResults } from '../../utils/responseEventorInterfaces';
 import SectionSelect from '../eventPage/SectionSelect';
 import { useEventMapApi } from '../eventPage/useEventMapApi';
 import LocationPickerMap from './LocationPickerMap';
@@ -27,6 +28,8 @@ const firstRace = (event: IEventorEvent): IEventorEventRace | undefined => toArr
 // "Genomförd" = Completed or Reported (a reported event has been held).
 const COMPLETED_STATUS_IDS = new Set(['9', '11']);
 
+const CANCELED_STATUS_ID = '10';
+
 const isCompleted = (event: IEventorEvent): boolean =>
   COMPLETED_STATUS_IDS.has(event.EventStatusId);
 
@@ -39,28 +42,6 @@ const extractCoords = (event: IEventorEvent): [number, number] | null => {
     if (!isNaN(lon) && !isNaN(lat)) return [lon, lat];
   }
   return null;
-};
-
-// Total number of starters for the whole event, as Eventor shows it on the
-// event page. Each ClassResult carries a numberOfStarts attribute; the total
-// is their sum across all classes (and races, for multi-day events).
-const countStarters = (results: IEventorResults | IEventorResults[] | undefined): number | null => {
-  const resultLists = toArray(results);
-  if (resultLists.length === 0) return null;
-
-  let total = 0;
-  let found = false;
-  for (const list of resultLists) {
-    const classResults = toArray<IEventorClassResult>(list?.ClassResult);
-    for (const cr of classResults) {
-      const n = parseInt(cr?.['@attributes']?.numberOfStarts ?? '', 10);
-      if (!isNaN(n)) {
-        total += n;
-        found = true;
-      }
-    }
-  }
-  return found ? total : null;
 };
 
 const classificationOptions = (t: (key: string, def: string) => string) => [
@@ -172,7 +153,7 @@ const EventMapAdmin = observer(() => {
       const eventList = toArray(eventsJson?.Event);
 
       // Map events that have coordinates. Start count is fetched per event
-      // from the entries endpoint (number of entries ≈ starters).
+      // from the result list, or the classes (starts or entries) without one.
       const rows: IEventRow[] = [];
       for (const ev of eventList) {
         // Skip non-completed events when the user chose "only completed".
@@ -182,9 +163,7 @@ const EventMapAdmin = observer(() => {
         if (!coords) continue;
 
         let startCount: number | null = null;
-        // Eventor's /api/results/event returns ClassResult elements whose
-        // numberOfStarts attribute sums to the event-wide starter count shown
-        // on the event page. Derive the URL from the configured resultUrl
+        // The results of the whole event. Derive the URL from the configured resultUrl
         // (.../api/results/organisation -> .../api/results/event).
         const resultEventUrl = eventor.resultUrl?.replace(/\/results\/organisation$/, '/results/event');
         if (resultEventUrl) {
@@ -196,8 +175,18 @@ const EventMapAdmin = observer(() => {
               true
             );
             startCount = countStarters(resultsJson);
+            if (startCount === null && eventor.classesUrl && ev.EventStatusId !== CANCELED_STATUS_ID) {
+              const classesJson = await PostJsonData<IEventorEventClasses>(
+                proxy,
+                { csurl: encodeURIComponent(`${eventor.classesUrl}?eventId=${ev.EventId}`) },
+                true
+              );
+              startCount = countFromClasses(classesJson);
+            }
           } catch {
-            // results not available (e.g. event not yet held) – leave as null
+            // Eventor didn't answer – keep the count from the previous sync
+            startCount =
+              events.find((e) => e.source === 'eventor' && e.eventId === ev.EventId)?.startCount ?? null;
           }
         }
 
@@ -241,7 +230,7 @@ const EventMapAdmin = observer(() => {
     } finally {
       setSyncing(false);
     }
-  }, [clubModel.eventor, clubModel.eventorCorsProxy, moduleConfig, sessionModel, reload, t]);
+  }, [clubModel.eventor, clubModel.eventorCorsProxy, moduleConfig, sessionModel, events, reload, t]);
 
   // ── Save a single legacy event (add or update) ──
   const onSave = useCallback(
