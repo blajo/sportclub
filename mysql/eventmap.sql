@@ -18,6 +18,23 @@ CREATE TABLE IF NOT EXISTS EVENTMAP_EVENTS (
   URL                 VARCHAR(500)  NULL,                    -- link to the event (Eventor page, result page, ...)
   ORDER_BY            INT           NOT NULL DEFAULT 0,
   EVENT_STATUS        VARCHAR(4)    NULL,                    -- 1..12 (Eventor Status scale)
+  MENU_PATH           VARCHAR(255)  NULL,                    -- the section of the web page, the same path as in the menu ("/Arrangemang/Sommarserien/2026")
+  PLACE               VARCHAR(255)  NULL,                    -- shown on the page of the event
+  DESCRIPTION         MEDIUMTEXT    NULL,                    -- the text on the page of the event, HTML from the editor of the web pages
+  LINKS               TEXT          NULL,                    -- JSON: [{"name": "Resultat", "url": "https://..."}]
   PRIMARY KEY (EVENT_ID, SOURCE),
   INDEX IDX_EVENTMAP_SOURCE (SOURCE)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Images and PDF files on the page of an event. No foreign key to EVENTMAP_EVENTS, save.php and delete.php remove them.
+CREATE TABLE IF NOT EXISTS EVENTMAP_FILES (
+  EVENT_ID            VARCHAR(40)   NOT NULL,
+  SOURCE              VARCHAR(10)   NOT NULL,
+  FILE_ID             INT UNSIGNED  NOT NULL,
+  ORDER_FIELD         INT           NOT NULL DEFAULT 0,
+  CAPTION             VARCHAR(255)  NULL,
+  PRIMARY KEY (EVENT_ID, SOURCE, FILE_ID),
+  INDEX IDX_EVENTMAP_FILES_FILE (FILE_ID),
+  CONSTRAINT FK_EVENTMAP_FILES_FILE FOREIGN KEY (FILE_ID)
+  REFERENCES files(file_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

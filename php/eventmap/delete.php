@@ -11,6 +11,7 @@
 include_once($_SERVER["DOCUMENT_ROOT"] . "/include/db.php");
 include_once($_SERVER["DOCUMENT_ROOT"] . "/include/users.php");
 include_once($_SERVER["DOCUMENT_ROOT"] . "/include/functions.php");
+include_once($_SERVER["DOCUMENT_ROOT"] . "/include/eventmap.php");
 
 cors();
 ValidLogin();
@@ -30,13 +31,11 @@ if (!isset($input->eventId) || trim($input->eventId) === '') {
   trigger_error('Felaktig parameter "eventId"', E_USER_ERROR);
 }
 
-$eventId = \db\mysql_real_escape_string($input->eventId);
 $source = (isset($input->source) && $input->source === 'eventor') ? 'eventor' : 'legacy';
 
 OpenDatabase();
 
-$sqlDel = sprintf("DELETE FROM EVENTMAP_EVENTS WHERE EVENT_ID = '%s' AND SOURCE = '%s'", $eventId, $source);
-\db\mysql_query($sqlDel) || trigger_error(sprintf('SQL-Error (%s)', substr($sqlDel, 0, 1024)), E_USER_ERROR);
+deleteEventMapEvent($input->eventId, $source);
 
 CloseDatabase();
 

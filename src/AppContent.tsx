@@ -9,6 +9,7 @@ const Maps = lazy(() => import('./components/map/Maps'));
 const MapTracks = lazy(() => import('./components/map/MapTracks'));
 const EventMap = lazy(() => import('./components/map/EventMap'));
 const EventMapAdmin = lazy(() => import('./components/map/EventMapAdmin'));
+const EventPage = lazy(() => import('./components/eventPage/EventPage'));
 const MapFiles = lazy(() => import('./components/mapFiles/MapFiles'));
 const News = lazy(() => import('./components/news/News'));
 const UsersAndCompetitors = lazy(() => import('./components/users/UsersAndCompetitors'));
@@ -61,6 +62,8 @@ const AppContent = observer(() => {
         <Route path="/kartor" element={<Maps />} />
         <Route path="/eventmap/admin" element={<EventMapAdmin key="eventMapAdmin" />} />
         <Route path="/arrangemangskarta/admin" element={<EventMapAdmin key="eventMapAdmin" />} />
+        <Route path="/eventmap/event/:source/:eventId" element={<EventPage key="eventPage" />} />
+        <Route path="/arrangemangskarta/arrangemang/:source/:eventId" element={<EventPage key="eventPage" />} />
         <Route path="/eventmap" element={<EventMap key="eventMap" />} />
         <Route path="/arrangemangskarta" element={<EventMap key="eventMap" />} />
         <Route path="/mapfiles" element={<MapFiles key="mapFiles" />} />

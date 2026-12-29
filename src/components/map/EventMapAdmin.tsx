@@ -3,28 +3,17 @@ import dayjs from 'dayjs';
 import { observer } from 'mobx-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { PostJsonData } from '../../utils/api';
+import { eventPagePath, IEventRow, isValidSection } from '../../utils/eventPageHelper';
 import { useMobxStore } from '../../utils/mobxStore';
 import { IEventorClassResult, IEventorEvent, IEventorEventRace, IEventorEvents, IEventorResults } from '../../utils/responseEventorInterfaces';
+import SectionSelect from '../eventPage/SectionSelect';
+import { useEventMapApi } from '../eventPage/useEventMapApi';
 import LocationPickerMap from './LocationPickerMap';
 
-// Row shape exchanged with the PHP backend (jsonEventorMapQuery.php / save.php).
-export interface IEventRow {
-  eventId: string;
-  source: 'eventor' | 'legacy';
-  name: string;
-  date: string | null;
-  classificationId: string | null;
-  longitude: number;
-  latitude: number;
-  startCount: number | null;
-  url: string | null;
-  orderBy: number;
-  eventStatus: string | null;
-}
-
 // Form-internal shape: antd's DatePicker works with a dayjs object, not a string.
-type IEventForm = Omit<IEventRow, 'date' | 'source'> & { date?: dayjs.Dayjs | null };
+type IEventForm = Omit<IEventRow, 'date' | 'source' | 'menuPath' | 'place'> & { date?: dayjs.Dayjs | null };
 
 // ── Eventor JSON helpers (proxy converts XML -> JSON) ──
 const toArray = <T,>(value: T | T[] | undefined): T[] =>
@@ -97,6 +86,8 @@ const eventStatusOptions = (t: (key: string, def: string) => string) => [
   { value: '11', label: t('eventmap.Reported', 'Rapporterad') },
 ];
 
+const rowKey = (row: IEventRow) => `${row.source}:${row.eventId}`;
+
 const EventMapAdmin = observer(() => {
   const { t } = useTranslation();
   const { clubModel, sessionModel } = useMobxStore();
@@ -106,6 +97,10 @@ const EventMapAdmin = observer(() => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [selectedKeys, setSelectedKeys] = useState<React.Key[]>([]);
+  const [section, setSection] = useState('');
+  const [moving, setMoving] = useState(false);
+  const { save } = useEventMapApi();
   // Which events to include when syncing: only completed, or all statuses.
   const [syncOnlyCompleted, setSyncOnlyCompleted] = useState(true);
 
@@ -317,6 +312,27 @@ const EventMapAdmin = observer(() => {
     [moduleConfig, sessionModel, reload, t]
   );
 
+  // ── Move the selected events to a section of the web page ──
+  const onMoveSelected = async () => {
+    setMoving(true);
+    try {
+      await save({
+        iType: 'SECTION',
+        menuPath: section.trim(),
+        events: events
+          .filter((e) => selectedKeys.includes(rowKey(e)))
+          .map(({ eventId, source }) => ({ eventId, source })),
+      });
+      message.success(t('eventPage.Moved'));
+      setSelectedKeys([]);
+      await reload();
+    } catch (e) {
+      if (e instanceof Error && e.message) message.error(e.message);
+    } finally {
+      setMoving(false);
+    }
+  };
+
   const editRow = useCallback(
     (row: IEventRow) => {
       form.setFieldsValue({
@@ -349,18 +365,26 @@ const EventMapAdmin = observer(() => {
     },
     { title: t('eventmap.Name', 'Namn'), dataIndex: 'name', key: 'name' },
     { title: t('eventmap.Date', 'Datum'), dataIndex: 'date', key: 'date' },
+    { title: t('eventPage.Section'), dataIndex: 'menuPath', key: 'menuPath' },
     { title: t('eventmap.Starts', 'Starter'), dataIndex: 'startCount', key: 'startCount' },
     {
       title: '',
       key: 'actions',
       render: (_: unknown, row: IEventRow) => (
         <>
+          <Link to={eventPagePath(row)} style={{ marginRight: 8 }}>
+            {t('eventPage.Page')}
+          </Link>
           {row.source === 'legacy' && (
             <Button size="small" onClick={() => editRow(row)} style={{ marginRight: 8 }}>
               {t('common.Edit', 'Redigera')}
             </Button>
           )}
-          <Popconfirm title={t('eventmap.ConfirmDelete', 'Ta bort arrangemanget?')} onConfirm={() => onDelete(row)}>
+          <Popconfirm
+            title={t('eventmap.ConfirmDelete', 'Ta bort arrangemanget?')}
+            description={t('eventPage.DeleteInfo')}
+            onConfirm={() => onDelete(row)}
+          >
             <Button size="small" danger>
               {t('common.Delete', 'Ta bort')}
             </Button>
@@ -466,8 +490,25 @@ const EventMapAdmin = observer(() => {
         </Form.Item>
       </Form>
 
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+        <SectionSelect
+          value={section}
+          onChange={setSection}
+          placeholder={t('eventPage.Section')}
+          style={{ width: 340, maxWidth: '100%' }}
+        />
+        <Button
+          loading={moving}
+          disabled={selectedKeys.length === 0 || (section.trim() !== '' && !isValidSection(section.trim()))}
+          onClick={onMoveSelected}
+        >
+          {t('eventPage.MoveSelected', { count: selectedKeys.length })}
+        </Button>
+      </div>
       <Table<IEventRow>
-        rowKey={(r) => `${r.source}:${r.eventId}`}
+        rowKey={rowKey}
+        rowSelection={{ selectedRowKeys: selectedKeys, onChange: setSelectedKeys, preserveSelectedRowKeys: true }}
+        scroll={{ x: 'max-content' }}
         loading={loading}
         dataSource={events}
         columns={columns}

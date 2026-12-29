@@ -1,4 +1,5 @@
 import { cupEn, cupSv } from './i18n.cup';
+import { eventPageEn, eventPageSv } from './i18n.eventPage';
 import { invoicesEn, invoicesSv } from './i18n.invoices';
 import { mapExportEn, mapExportSv } from './i18n.mapExport';
 import { menuEn, menuSv } from './i18n.menu';
@@ -195,6 +196,7 @@ export const resources = {
       invoices: invoicesEn,
       mapExport: mapExportEn,
       menu: menuEn,
+      eventPage: eventPageEn,
       formatting: formattingEn,
       common: {
         Menu: 'Menu',
@@ -1073,6 +1075,7 @@ export const resources = {
       invoices: invoicesSv,
       mapExport: mapExportSv,
       menu: menuSv,
+      eventPage: eventPageSv,
       formatting: formattingSv,
       common: {
         Menu: 'Meny',
