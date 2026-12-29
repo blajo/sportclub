@@ -25,6 +25,9 @@ export interface IEventLink {
   url: string;
 }
 
+/** The name of the link to a video without a caption, a link must have a name */
+export const defaultVideoName = 'YouTube';
+
 export interface IEventFile extends INewsFileProps {
   caption: string;
 }

@@ -4,10 +4,17 @@ import { observer } from 'mobx-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { styled } from 'styled-components';
-import { descriptionHtml, eventPagePath, formatEventDate, IEventPage } from '../../utils/eventPageHelper';
+import {
+  defaultVideoName,
+  descriptionHtml,
+  eventPagePath,
+  formatEventDate,
+  IEventPage
+} from '../../utils/eventPageHelper';
 import { useMobxStore } from '../../utils/mobxStore';
 import { safeHref } from '../../utils/simpleHtml';
 import { mobileMediaQuery } from '../../utils/useIsMobile';
+import { youtubeEmbedUrl } from '../../utils/youtube';
 import CustomCKEditor from '../htmlEditor/CustomCKEditor';
 
 const Header = styled.div`
@@ -23,7 +30,7 @@ const Meta = styled.div`
   opacity: 0.7;
   margin-bottom: 12px;
 `;
-/** The text beside the images, below each other on a phone or without images */
+/** The text beside the images and videos, below each other on a phone or without them */
 const Columns = styled.div<{ $two: boolean }>`
   display: grid;
   grid-template-columns: ${({ $two }) => ($two ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)')};
@@ -60,6 +67,13 @@ const Figure = styled.figure`
   }
 `;
 
+const Video = styled.iframe`
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+`;
+
 /** Image sets the size as inline style on both the wrapper and the image, it is overridden the same way */
 const imageStyles = {
   root: { maxWidth: '100%', height: 'auto' },
@@ -74,7 +88,7 @@ interface IEventArticleProps {
   children?: React.ReactNode;
 }
 
-/** The text, links, maps and images of an event */
+/** The text, links, maps, images and videos of an event. The links to a video in YouTube are embedded. */
 const EventArticle = observer(({ event, linkHeading = false, children }: IEventArticleProps) => {
   const { clubModel } = useMobxStore();
   const { t, i18n } = useTranslation();
@@ -85,7 +99,11 @@ const EventArticle = observer(({ event, linkHeading = false, children }: IEventA
       ? [{ name: event.source === 'eventor' ? 'Eventor' : t('eventPage.MoreInformation'), url: event.url }]
       : []),
     ...event.links
-  ].filter(link => safeHref(link.url));
+  ].filter(link => safeHref(link.url) && !youtubeEmbedUrl(link.url));
+  const videos = event.links.flatMap(link => {
+    const embedUrl = youtubeEmbedUrl(link.url);
+    return embedUrl ? [{ embedUrl, caption: link.name === defaultVideoName ? '' : link.name }] : [];
+  });
 
   return (
     <article>
@@ -107,7 +125,7 @@ const EventArticle = observer(({ event, linkHeading = false, children }: IEventA
             .join(' · ')}
         </Meta>
       </Header>
-      <Columns $two={images.length > 0}>
+      <Columns $two={images.length + videos.length > 0}>
         <div>
           {event.description ? (
             <Text>
@@ -134,7 +152,7 @@ const EventArticle = observer(({ event, linkHeading = false, children }: IEventA
           ) : null}
           {children}
         </div>
-        {images.length > 0 ? (
+        {images.length + videos.length > 0 ? (
           <div>
             <Image.PreviewGroup>
               {images.map(file => (
@@ -151,6 +169,20 @@ const EventArticle = observer(({ event, linkHeading = false, children }: IEventA
                 </Figure>
               ))}
             </Image.PreviewGroup>
+            {videos.map(({ embedUrl, caption }, index) => (
+              <Figure key={`${index}#${embedUrl}`}>
+                <Video
+                  allowFullScreen
+                  src={embedUrl}
+                  title={caption || `${defaultVideoName}: ${event.name}`}
+                  allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+                  loading="lazy"
+                  // YouTube doesn't play a video without the address of the web site
+                  referrerPolicy="strict-origin-when-cross-origin"
+                />
+                {caption ? <figcaption>{caption}</figcaption> : null}
+              </Figure>
+            ))}
           </div>
         ) : null}
       </Columns>
