@@ -27,8 +27,8 @@ const njurundaok: IMobxClubModelProps = {
             id: 'OrienteeringTileLayer',
             title: 'Orienteringskarta',
             urlTemplate: 'https://njurundaok.se/maptiles/orienteering/{z}/{x}/{y}.png',
-            minZoomLevel: 15,
-            maxZoomLevel: 18,
+            minZoomLevel: 14,
+            maxZoomLevel: 17,
             fullExtent: {
               xmin: 16.98,
               ymin: 62.1,
@@ -48,6 +48,21 @@ const njurundaok: IMobxClubModelProps = {
   },
   loginUrl: 'https://njurundaok.se/log_in.php',
   logoutUrl: 'https://njurundaok.se/log_out.php',
+  settings: {
+    queryUrl: 'https://njurundaok.se/settings/jsonSettingsQuery.php',
+    saveUrl: 'https://njurundaok.se/settings/save.php'
+  },
+  socialLogin: {
+    googleUrl: 'https://njurundaok.se/oauth/google.php',
+    googleClientId: '753651875664-9ag4o6bj745bjtmgu43dpt8dihhs0pdi.apps.googleusercontent.com',
+    facebookUrl: undefined, //'https://njurundaok.se/oauth/facebook.php',
+    appleUrl: 'https://njurundaok.se/oauth/apple.php',
+    accountsUrl: 'https://njurundaok.se/users/accounts.php'
+  },
+  social: {
+    queryUrl: 'https://njurundaok.se/social/jsonSocialQuery.php',
+    updateUrl: 'https://njurundaok.se/social/save.php'
+  },
   attachmentUrl: 'https://njurundaok.se/showfile.php?iFileID=',
   invoice: {
     breakMonthDay: '1031',
@@ -93,17 +108,17 @@ const njurundaok: IMobxClubModelProps = {
   modules: [
     {
       name: 'News',
-      addUrl: 'https://njurundaok.se/nyheterNew/save.php',
-      deleteUrl: 'https://njurundaok.se/nyheterNew/delete.php',
-      updateUrl: 'https://njurundaok.se/nyheterNew/save.php',
-      queryUrl: 'https://njurundaok.se/nyheterNew/jsonNewsQuery.php',
+      addUrl: 'https://njurundaok.se/news/save.php',
+      deleteUrl: 'https://njurundaok.se/news/delete.php',
+      updateUrl: 'https://njurundaok.se/news/save.php',
+      queryUrl: 'https://njurundaok.se/news/jsonNewsQuery.php',
     },
     {
       name: 'Calendar',
-      queryUrl: 'https://njurundaok.se/kalenderNew/jsonCalendarQuery.php',
-      addUrl: 'https://njurundaok.se/kalenderNew/saveCalendar.php',
-      deleteUrl: 'https://njurundaok.se/kalenderNew/delete.php',
-      updateUrl: 'https://njurundaok.se/kalenderNew/saveCalendar.php',
+      queryUrl: 'https://njurundaok.se/calendar/jsonCalendarQuery.php',
+      addUrl: 'https://njurundaok.se/calendar/saveCalendar.php',
+      deleteUrl: 'https://njurundaok.se/calendar/delete.php',
+      updateUrl: 'https://njurundaok.se/calendar/saveCalendar.php',
     },
     { name: 'ScoringBoard' },
     { name: 'Eventor' },
@@ -116,10 +131,10 @@ const njurundaok: IMobxClubModelProps = {
     },
     {
       name: 'Results',
-      addUrl: 'https://njurundaok.se/resultNew/save.php',
-      deleteUrl: 'https://njurundaok.se/resultNew/delete.php',
-      updateUrl: 'https://njurundaok.se/resultNew/save.php',
-      queryUrl: 'https://njurundaok.se/resultNew/jsonResultQuery.php',
+      addUrl: 'https://njurundaok.se/result/save.php',
+      deleteUrl: 'https://njurundaok.se/result/delete.php',
+      updateUrl: 'https://njurundaok.se/result/save.php',
+      queryUrl: 'https://njurundaok.se/result/jsonResultQuery.php',
     },
     {
       name: 'Users',
@@ -131,10 +146,10 @@ const njurundaok: IMobxClubModelProps = {
     { name: 'Photo' },
     {
       name: 'HTMLEditor',
-      addUrl: 'https://njurundaok.se/htmlEditorNew/save.php',
-      deleteUrl: 'https://njurundaok.se/htmlEditorNew/delete.php',
-      updateUrl: 'https://njurundaok.se/htmlEditorNew/save.php',
-      queryUrl: 'https://njurundaok.se/htmlEditorNew/jsonHtmlEditorQuery.php',
+      addUrl: 'https://njurundaok.se/htmlEditor/save.php',
+      deleteUrl: 'https://njurundaok.se/htmlEditor/delete.php',
+      updateUrl: 'https://njurundaok.se/htmlEditor/save.php',
+      queryUrl: 'https://njurundaok.se/htmlEditor/jsonHtmlEditorQuery.php',
     },
     {
       name: 'Files',
