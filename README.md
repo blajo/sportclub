@@ -85,7 +85,17 @@ The event map (`/eventmap`) shows the events of the club, from Eventor and older
 
 An administrator edits the page with _Edit the page_, and writes the text in the same editor as the web pages, and chooses the section of the web page, the same path as in the menu (e.g. `/Arrangemang/Sommarserien/2026`). The events are then shown below the content of that web page, and in a program on the pages above it. Several events are moved at once in `/eventmap/admin`. The sync from Eventor never changes the pages.
 
-Database: a new database gets everything from `eventmap.sql`. If you already have the event map, run `mysql/patches/eventmap_pages.sql` **before** the new files in `php` are uploaded, without it the event map can't be loaded.
+To use the event map, create the tables with `mysql/eventmap.sql` (after the file tables, it refers to them) and add the `EventMap` module to your club config file:
+
+```ts
+{
+  name: 'EventMap',
+  addUrl: 'https://yourclub.com/eventmap/save.php',
+  deleteUrl: 'https://yourclub.com/eventmap/delete.php',
+  updateUrl: 'https://yourclub.com/eventmap/save.php',
+  queryUrl: 'https://yourclub.com/eventmap/jsonEventMapQuery.php'
+}
+```
 
 ## Visual Studio Code Setup
 

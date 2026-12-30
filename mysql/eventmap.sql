@@ -1,5 +1,5 @@
 -- ###########################################################
--- # File:    schema.sql                                      #
+-- # File:    eventmap.sql                                    #
 -- # -------------------------------------------------------- #
 -- # All club events shown on the EventMap, both legacy       #
 -- # (pre-Eventor, entered by hand) and events synced from    #
